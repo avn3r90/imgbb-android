@@ -63,6 +63,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _defaultExpiration = MutableStateFlow(prefs.defaultExpirationSeconds)
     val defaultExpiration: StateFlow<Long> = _defaultExpiration.asStateFlow()
 
+    // Holds images queued for re-upload expiration selection
+    private val _reuploadTargets = MutableStateFlow<List<UploadedImage>?>(null)
+    val reuploadTargets: StateFlow<List<UploadedImage>?> = _reuploadTargets.asStateFlow()
+
     // Clock ticker for updating countdown timers live
     private val _currentTime = MutableStateFlow(System.currentTimeMillis())
     val currentTime: StateFlow<Long> = _currentTime.asStateFlow()
@@ -114,6 +118,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uploadState.value = UploadState.Idle
     }
 
+    fun setReuploadTargets(images: List<UploadedImage>?) {
+        _reuploadTargets.value = images
+    }
+
     fun startUpload(expirationSeconds: Long) {
         val uris = _sharedUris.value
         if (uris.isEmpty()) return
@@ -149,7 +157,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         thumbUrl = data.thumb?.url ?: data.url,
                         title = data.title,
                         uploadTimestamp = System.currentTimeMillis(),
-                        expirationSeconds = expirationSeconds
+                        expirationSeconds = expirationSeconds,
+                        localUri = uri.toString()
                     )
                     uploadedImages.add(img)
                     copiedUrls.add(chosenUrl)
@@ -175,6 +184,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             _uploadState.value = UploadState.Success(copiedUrls)
             _sharedUris.value = emptyList()
+        }
+    }
+
+    fun startReupload(images: List<UploadedImage>, expirationSeconds: Long) {
+        val key = prefs.apiKey
+        if (key.isBlank()) {
+            _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
+            return
+        }
+
+        viewModelScope.launch {
+            val total = images.size
+            val updatedImages = mutableListOf<UploadedImage>()
+            val copiedUrls = mutableListOf<String>()
+
+            for ((index, oldImg) in images.withIndex()) {
+                _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
+
+                val bytesResult = apiService.getImageBytesForReupload(app, oldImg)
+                if (bytesResult.isFailure) {
+                    _uploadState.value = UploadState.Error(
+                        "Nie udało się pobrać zdjęcia: ${bytesResult.exceptionOrNull()?.localizedMessage}"
+                    )
+                    return@launch
+                }
+
+                val (imageBytes, mimeType) = bytesResult.getOrThrow()
+
+                val uploadResult = apiService.uploadImageBytes(
+                    apiKey = key,
+                    imageBytes = imageBytes,
+                    mimeType = mimeType,
+                    expirationSeconds = expirationSeconds
+                )
+
+                uploadResult.onSuccess { data ->
+                    val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
+                    val newImg = oldImg.copy(
+                        remoteId = data.id,
+                        url = data.url,
+                        viewerUrl = data.urlViewer,
+                        deleteUrl = data.deleteUrl,
+                        thumbUrl = data.thumb?.url ?: data.url,
+                        title = data.title,
+                        uploadTimestamp = System.currentTimeMillis(),
+                        expirationSeconds = expirationSeconds
+                    )
+                    updatedImages.add(newImg)
+                    copiedUrls.add(chosenUrl)
+                }.onFailure { error ->
+                    _uploadState.value = UploadState.Error("Błąd wysyłania: ${error.localizedMessage}")
+                    return@launch
+                }
+            }
+
+            // Update in DB
+            dao.insertImages(updatedImages)
+
+            withContext(Dispatchers.Main) {
+                copyToClipboard(copiedUrls)
+                val msg = if (copiedUrls.size == 1) {
+                    "Odświeżono zdjęcie i skopiowano nowy link!"
+                } else {
+                    "Odświeżono ${copiedUrls.size} zdjęć i skopiowano nowe linki!"
+                }
+                Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+            }
+
+            _uploadState.value = UploadState.Success(copiedUrls)
+            _reuploadTargets.value = null
+            clearSelection()
         }
     }
 

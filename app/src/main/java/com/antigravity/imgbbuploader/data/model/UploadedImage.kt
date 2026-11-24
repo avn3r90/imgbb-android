@@ -15,7 +15,8 @@ data class UploadedImage(
     val thumbUrl: String?,
     val title: String?,
     val uploadTimestamp: Long,
-    val expirationSeconds: Long
+    val expirationSeconds: Long,
+    val localUri: String? = null
 ) {
     fun isExpired(): Boolean {
         if (expirationSeconds <= 0) return false

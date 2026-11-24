@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.antigravity.imgbbuploader.data.model.ImgBBData
 import com.antigravity.imgbbuploader.data.model.ImgBBResponse
+import com.antigravity.imgbbuploader.data.model.UploadedImage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,35 +27,28 @@ class ImgBBApiService {
 
     private val gson = Gson()
 
-    suspend fun uploadImage(
-        context: Context,
-        uri: Uri,
+    suspend fun uploadImageBytes(
         apiKey: String,
+        imageBytes: ByteArray,
+        mimeType: String = "image/jpeg",
         expirationSeconds: Long
     ): Result<ImgBBData> = withContext(Dispatchers.IO) {
         try {
-            val contentResolver = context.contentResolver
-            val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
-            val inputStream: InputStream = contentResolver.openInputStream(uri)
-                ?: return@withContext Result.failure(Exception("Nie można odczytać pliku: $uri"))
-
-            val imageBytes = inputStream.use { it.readBytes() }
-
             val urlBuilder = "https://api.imgbb.com/1/upload".toHttpUrlOrNull()?.newBuilder()
                 ?: return@withContext Result.failure(Exception("Nieprawidłowy adres URL"))
 
             urlBuilder.addQueryParameter("key", apiKey)
             if (expirationSeconds > 0) {
-                // ImgBB requires minimum 60 seconds
                 val effectiveSec = if (expirationSeconds < 60) 60 else expirationSeconds
                 urlBuilder.addQueryParameter("expiration", effectiveSec.toString())
             }
 
+            val extension = mimeType.substringAfterLast('/', "jpg")
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart(
                     "image",
-                    "upload_${System.currentTimeMillis()}.${mimeType.substringAfterLast('/', "jpg")}",
+                    "upload_${System.currentTimeMillis()}.$extension",
                     imageBytes.toRequestBody(mimeType.toMediaTypeOrNull())
                 )
                 .build()
@@ -83,5 +77,67 @@ class ImgBBApiService {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun uploadImage(
+        context: Context,
+        uri: Uri,
+        apiKey: String,
+        expirationSeconds: Long
+    ): Result<ImgBBData> = withContext(Dispatchers.IO) {
+        try {
+            val contentResolver = context.contentResolver
+            val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
+            val inputStream: InputStream = contentResolver.openInputStream(uri)
+                ?: return@withContext Result.failure(Exception("Nie można odczytać pliku: $uri"))
+
+            val imageBytes = inputStream.use { it.readBytes() }
+            uploadImageBytes(apiKey, imageBytes, mimeType, expirationSeconds)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getImageBytesForReupload(
+        context: Context,
+        image: UploadedImage
+    ): Result<Pair<ByteArray, String>> = withContext(Dispatchers.IO) {
+        // 1. Try local gallery Uri if available
+        if (!image.localUri.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(image.localUri)
+                val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream != null) {
+                    val bytes = stream.use { it.readBytes() }
+                    if (bytes.isNotEmpty()) {
+                        return@withContext Result.success(Pair(bytes, mimeType))
+                    }
+                }
+            } catch (e: Exception) {
+                // local file might be deleted or moved; proceed to fallback
+            }
+        }
+
+        // 2. If image is still active on ImgBB, download it from remote URL
+        if (image.url.isNotBlank()) {
+            try {
+                val request = Request.Builder().url(image.url).build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body
+                        if (body != null) {
+                            val bytes = body.bytes()
+                            val contentType = body.contentType()?.toString() ?: "image/jpeg"
+                            return@withContext Result.success(Pair(bytes, contentType))
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                // remote download failed
+            }
+        }
+
+        Result.failure(Exception("Zdjęcie wygasło na ImgBB i nie jest już dostępne w galerii telefonu."))
     }
 }

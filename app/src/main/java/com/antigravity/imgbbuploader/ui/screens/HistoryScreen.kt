@@ -3,6 +3,7 @@ package com.antigravity.imgbbuploader.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -22,8 +24,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -47,6 +51,7 @@ import com.antigravity.imgbbuploader.ui.FilterType
 import com.antigravity.imgbbuploader.ui.MainViewModel
 import com.antigravity.imgbbuploader.ui.components.ApiKeyDialog
 import com.antigravity.imgbbuploader.ui.components.ImageCard
+import com.antigravity.imgbbuploader.ui.components.ReuploadDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,8 +62,9 @@ fun HistoryScreen(
     val allImages by viewModel.allImages.collectAsState()
     val selectedIds by viewModel.selectedIds.collectAsState()
     val filter by viewModel.filter.collectAsState()
-    val currentTime by viewModel.currentTime.collectAsState()
     val apiKey by viewModel.apiKey.collectAsState()
+    val defaultExpiration by viewModel.defaultExpiration.collectAsState()
+    val reuploadTargets by viewModel.reuploadTargets.collectAsState()
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
 
@@ -77,6 +83,7 @@ fun HistoryScreen(
     }
 
     val isSelectionMode = selectedIds.isNotEmpty()
+    val areAllFilteredSelected = filteredImages.isNotEmpty() && filteredImages.all { selectedIds.contains(it.id) }
 
     Scaffold(
         topBar = {
@@ -93,12 +100,28 @@ fun HistoryScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { viewModel.selectAll(filteredImages) }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Zaznacz wszystko")
+                        // Select all / toggle all
+                        IconButton(onClick = {
+                            if (areAllFilteredSelected) {
+                                viewModel.clearSelection()
+                            } else {
+                                viewModel.selectAll(filteredImages)
+                            }
+                        }) {
+                            Icon(Icons.Default.SelectAll, contentDescription = "Zaznacz/Odznacz wszystko")
                         }
+                        // Reupload selected
+                        IconButton(onClick = {
+                            val targets = filteredImages.filter { selectedIds.contains(it.id) }
+                            viewModel.setReuploadTargets(targets)
+                        }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Odśwież ważność zaznaczonych")
+                        }
+                        // Copy selected
                         IconButton(onClick = { viewModel.copySelected() }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = "Kopiuj linki zaznaczonych")
                         }
+                        // Delete selected
                         IconButton(onClick = { viewModel.deleteSelected() }) {
                             Icon(Icons.Default.Delete, contentDescription = "Usuń zaznaczone")
                         }
@@ -108,6 +131,11 @@ fun HistoryScreen(
                 TopAppBar(
                     title = { Text("ImgBB Uploader") },
                     actions = {
+                        if (filteredImages.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.selectAll(filteredImages) }) {
+                                Icon(Icons.Default.SelectAll, contentDescription = "Zaznacz wszystko")
+                            }
+                        }
                         IconButton(onClick = { showApiKeyDialog = true }) {
                             Icon(Icons.Default.Settings, contentDescription = "Ustawienia API")
                         }
@@ -150,6 +178,39 @@ fun HistoryScreen(
                 }
             }
 
+            // Quick "Select all" row when items exist
+            if (filteredImages.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (areAllFilteredSelected) {
+                                viewModel.clearSelection()
+                            } else {
+                                viewModel.selectAll(filteredImages)
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Checkbox(
+                        checked = areAllFilteredSelected,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                viewModel.selectAll(filteredImages)
+                            } else {
+                                viewModel.clearSelection()
+                            }
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (areAllFilteredSelected) "Odznacz wszystkie" else "Zaznacz wszystkie (${filteredImages.size})",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+
             if (filteredImages.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -178,7 +239,7 @@ fun HistoryScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -189,9 +250,9 @@ fun HistoryScreen(
                         ImageCard(
                             image = image,
                             isSelected = selectedIds.contains(image.id),
-                            currentTimeMillis = currentTime,
                             onToggleSelect = { viewModel.toggleSelection(image.id) },
                             onCopy = { viewModel.copySingle(image.url) },
+                            onReupload = { viewModel.setReuploadTargets(listOf(image)) },
                             onDelete = { viewModel.deleteSingle(image) }
                         )
                     }
@@ -205,6 +266,20 @@ fun HistoryScreen(
             currentKey = apiKey,
             onDismiss = { showApiKeyDialog = false },
             onSave = { newKey -> viewModel.saveApiKey(newKey) }
+        )
+    }
+
+    // Reupload expiration selection dialog
+    reuploadTargets?.let { targets ->
+        ReuploadDialog(
+            images = targets,
+            defaultExpiration = defaultExpiration,
+            onConfirm = { newExpirationSec ->
+                viewModel.startReupload(targets, newExpirationSec)
+            },
+            onDismiss = {
+                viewModel.setReuploadTargets(null)
+            }
         )
     }
 }

@@ -64,7 +64,11 @@ fun UploadDialog(
         },
         title = {
             Text(
-                text = "Wysyłanie do ImgBB (${uris.size} ${if (uris.size == 1) "zdjęcie" else "zdjęć"})",
+                text = if (uris.isNotEmpty()) {
+                    "Wysyłanie do ImgBB (${uris.size} ${if (uris.size == 1) "zdjęcie" else "zdjęć"})"
+                } else {
+                    "Wysyłanie do ImgBB"
+                },
                 style = MaterialTheme.typography.titleMedium
             )
         },
