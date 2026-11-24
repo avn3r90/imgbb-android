@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">ImgBB Uploader</string>
+    <string name="settings">Ustawienia</string>
+    <string name="api_key">Klucz API ImgBB</string>
+    <string name="api_key_hint">Wklej swój klucz API z imgbb.com</string>
+    <string name="api_key_missing">Brak klucza API! Ustaw go w ustawieniach.</string>
+    <string name="upload">Wyślij</string>
+    <string name="cancel">Anuluj</string>
+    <string name="expiration">Czas ważności zdjęcia</string>
+    <string name="uploading">Wysyłanie zdjęć…</string>
+    <string name="copy_to_clipboard">Kopiuj do schowka</string>
+    <string name="copied_to_clipboard">Skopiowano linki do schowka!</string>
+    <string name="delete">Usuń</string>
+    <string name="history">Historia wysłanych</string>
+    <string name="no_images">Brak wysłanych zdjęć</string>
+</resources>

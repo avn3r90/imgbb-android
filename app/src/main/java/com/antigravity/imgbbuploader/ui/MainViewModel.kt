@@ -1,0 +1,257 @@
+package com.antigravity.imgbbuploader.ui
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.antigravity.imgbbuploader.ImgBBApp
+import com.antigravity.imgbbuploader.data.model.UploadedImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed class UploadState {
+    object Idle : UploadState()
+    data class Uploading(val current: Int, val total: Int) : UploadState()
+    data class Success(val urls: List<String>) : UploadState()
+    data class Error(val message: String) : UploadState()
+}
+
+enum class FilterType(val label: String) {
+    ALL("Wszystkie"),
+    ACTIVE("Aktywne"),
+    EXPIRED("Wygasłe")
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as ImgBBApp
+    private val dao = app.database.imageDao()
+    private val prefs = app.preferencesManager
+    private val apiService = app.apiService
+
+    val allImages: StateFlow<List<UploadedImage>> = dao.getAllImages()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _sharedUris = MutableStateFlow<List<Uri>>(emptyList())
+    val sharedUris: StateFlow<List<Uri>> = _sharedUris.asStateFlow()
+
+    private val _uploadState = MutableStateFlow<UploadState>(UploadState.Idle)
+    val uploadState: StateFlow<UploadState> = _uploadState.asStateFlow()
+
+    private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
+
+    private val _filter = MutableStateFlow(FilterType.ALL)
+    val filter: StateFlow<FilterType> = _filter.asStateFlow()
+
+    private val _apiKey = MutableStateFlow(prefs.apiKey)
+    val apiKey: StateFlow<String> = _apiKey.asStateFlow()
+
+    private val _defaultExpiration = MutableStateFlow(prefs.defaultExpirationSeconds)
+    val defaultExpiration: StateFlow<Long> = _defaultExpiration.asStateFlow()
+
+    // Clock ticker for updating countdown timers live
+    private val _currentTime = MutableStateFlow(System.currentTimeMillis())
+    val currentTime: StateFlow<Long> = _currentTime.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(10_000) // update every 10 seconds
+                _currentTime.value = System.currentTimeMillis()
+            }
+        }
+    }
+
+    fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        val type = intent.type
+
+        if (type?.startsWith("image/") == true) {
+            when (action) {
+                Intent.ACTION_SEND -> {
+                    val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    }
+                    if (uri != null) {
+                        _sharedUris.value = listOf(uri)
+                    }
+                }
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val uris = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    }
+                    if (!uris.isNullOrEmpty()) {
+                        _sharedUris.value = uris
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissShareDialog() {
+        _sharedUris.value = emptyList()
+        _uploadState.value = UploadState.Idle
+    }
+
+    fun startUpload(expirationSeconds: Long) {
+        val uris = _sharedUris.value
+        if (uris.isEmpty()) return
+
+        val key = prefs.apiKey
+        if (key.isBlank()) {
+            _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
+            return
+        }
+
+        viewModelScope.launch {
+            val total = uris.size
+            val uploadedImages = mutableListOf<UploadedImage>()
+            val copiedUrls = mutableListOf<String>()
+
+            for ((index, uri) in uris.withIndex()) {
+                _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
+
+                val result = apiService.uploadImage(
+                    context = app,
+                    uri = uri,
+                    apiKey = key,
+                    expirationSeconds = expirationSeconds
+                )
+
+                result.onSuccess { data ->
+                    val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
+                    val img = UploadedImage(
+                        remoteId = data.id,
+                        url = data.url,
+                        viewerUrl = data.urlViewer,
+                        deleteUrl = data.deleteUrl,
+                        thumbUrl = data.thumb?.url ?: data.url,
+                        title = data.title,
+                        uploadTimestamp = System.currentTimeMillis(),
+                        expirationSeconds = expirationSeconds
+                    )
+                    uploadedImages.add(img)
+                    copiedUrls.add(chosenUrl)
+                }.onFailure { error ->
+                    _uploadState.value = UploadState.Error("Błąd przy zdjęciu ${index + 1}: ${error.localizedMessage}")
+                    return@launch
+                }
+            }
+
+            // Save to DB
+            dao.insertImages(uploadedImages)
+
+            // Copy to clipboard
+            withContext(Dispatchers.Main) {
+                copyToClipboard(copiedUrls)
+                val msg = if (copiedUrls.size == 1) {
+                    "Wysłano i skopiowano 1 link do schowka!"
+                } else {
+                    "Wysłano i skopiowano ${copiedUrls.size} linków do schowka!"
+                }
+                Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+            }
+
+            _uploadState.value = UploadState.Success(copiedUrls)
+            _sharedUris.value = emptyList()
+        }
+    }
+
+    fun copyToClipboard(urls: List<String>) {
+        if (urls.isEmpty()) return
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = urls.joinToString("\n")
+        val clip = ClipData.newPlainText("ImgBB Linki", text)
+        clipboard.setPrimaryClip(clip)
+    }
+
+    fun copySingle(url: String) {
+        copyToClipboard(listOf(url))
+        Toast.makeText(app, "Skopiowano link do schowka", Toast.LENGTH_SHORT).show()
+    }
+
+    fun toggleSelection(id: Long) {
+        val current = _selectedIds.value.toMutableSet()
+        if (current.contains(id)) {
+            current.remove(id)
+        } else {
+            current.add(id)
+        }
+        _selectedIds.value = current
+    }
+
+    fun selectAll(images: List<UploadedImage>) {
+        _selectedIds.value = images.map { it.id }.toSet()
+    }
+
+    fun clearSelection() {
+        _selectedIds.value = emptySet()
+    }
+
+    fun copySelected() {
+        val selected = _selectedIds.value
+        val all = allImages.value
+        val urlsToCopy = all.filter { it.id in selected }.map {
+            if (prefs.copyDirectUrl) it.url else (it.viewerUrl ?: it.url)
+        }
+        copyToClipboard(urlsToCopy)
+        val count = urlsToCopy.size
+        Toast.makeText(app, "Skopiowano $count ${if (count == 1) "link" else "linków"}!", Toast.LENGTH_SHORT).show()
+        clearSelection()
+    }
+
+    fun deleteSelected() {
+        val idsToDelete = _selectedIds.value.toList()
+        viewModelScope.launch {
+            dao.deleteImagesByIds(idsToDelete)
+            clearSelection()
+        }
+    }
+
+    fun deleteSingle(image: UploadedImage) {
+        viewModelScope.launch {
+            dao.deleteImage(image)
+        }
+    }
+
+    fun setFilter(filterType: FilterType) {
+        _filter.value = filterType
+    }
+
+    fun saveApiKey(newKey: String) {
+        prefs.apiKey = newKey
+        _apiKey.value = newKey
+    }
+
+    fun saveDefaultExpiration(seconds: Long) {
+        prefs.defaultExpirationSeconds = seconds
+        _defaultExpiration.value = seconds
+    }
+
+    fun saveCopyDirectUrl(direct: Boolean) {
+        prefs.copyDirectUrl = direct
+    }
+
+    fun isCopyDirectUrl(): Boolean = prefs.copyDirectUrl
+}
