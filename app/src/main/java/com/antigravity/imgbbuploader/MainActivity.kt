@@ -50,15 +50,7 @@ class MainActivity : ComponentActivity() {
                     HistoryScreen(
                         viewModel = viewModel,
                         onImagesPicked = { uris ->
-                            // When user picks media manually inside the app
-                            val firstMime = uris.firstOrNull()?.let { contentResolver.getType(it) } ?: ""
-                            val isVideo = firstMime.startsWith("video/")
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND_MULTIPLE
-                                type = if (isVideo) "video/*" else "image/*"
-                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                            }
-                            viewModel.handleIntent(sendIntent)
+                            viewModel.setExplicitPickedUris(uris)
                         }
                     )
 

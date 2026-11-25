@@ -9,20 +9,43 @@ import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+
+class ByteProgressRequestBody(
+    private val data: ByteArray,
+    private val contentType: MediaType?,
+    private val onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit
+) : RequestBody() {
+    override fun contentType() = contentType
+    override fun contentLength() = data.size.toLong()
+    override fun writeTo(sink: BufferedSink) {
+        val total = data.size.toLong()
+        val chunkSize = 8192
+        var offset = 0
+        while (offset < data.size) {
+            val count = minOf(chunkSize, data.size - offset)
+            sink.write(data, offset, count)
+            offset += count
+            val pct = if (total > 0) ((offset * 100) / total).toInt().coerceIn(0, 100) else 0
+            onProgress(offset.toLong(), total, pct)
+        }
+    }
+}
 
 class ImgBBApiService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
     private val gson = Gson()
@@ -31,7 +54,8 @@ class ImgBBApiService {
         apiKey: String,
         imageBytes: ByteArray,
         mimeType: String = "image/jpeg",
-        expirationSeconds: Long
+        expirationSeconds: Long,
+        onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<ImgBBData> = withContext(Dispatchers.IO) {
         try {
             val urlBuilder = "https://api.imgbb.com/1/upload".toHttpUrlOrNull()?.newBuilder()
@@ -44,12 +68,18 @@ class ImgBBApiService {
             }
 
             val extension = mimeType.substringAfterLast('/', "jpg")
+            val progressBody = ByteProgressRequestBody(
+                data = imageBytes,
+                contentType = mimeType.toMediaTypeOrNull(),
+                onProgress = onProgress
+            )
+
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart(
                     "image",
                     "upload_${System.currentTimeMillis()}.$extension",
-                    imageBytes.toRequestBody(mimeType.toMediaTypeOrNull())
+                    progressBody
                 )
                 .build()
 
@@ -83,7 +113,8 @@ class ImgBBApiService {
         context: Context,
         uri: Uri,
         apiKey: String,
-        expirationSeconds: Long
+        expirationSeconds: Long,
+        onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<ImgBBData> = withContext(Dispatchers.IO) {
         try {
             val contentResolver = context.contentResolver
@@ -92,7 +123,7 @@ class ImgBBApiService {
                 ?: return@withContext Result.failure(Exception("Nie można odczytać pliku: $uri"))
 
             val imageBytes = inputStream.use { it.readBytes() }
-            uploadImageBytes(apiKey, imageBytes, mimeType, expirationSeconds)
+            uploadImageBytes(apiKey, imageBytes, mimeType, expirationSeconds, onProgress)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -114,9 +145,7 @@ class ImgBBApiService {
                         return@withContext Result.success(Pair(bytes, mimeType))
                     }
                 }
-            } catch (e: Exception) {
-                // local file might be deleted or moved; proceed to fallback
-            }
+            } catch (_: Exception) {}
         }
 
         // 2. If image is still active on ImgBB, download it from remote URL
@@ -133,9 +162,7 @@ class ImgBBApiService {
                         }
                     }
                 }
-            } catch (e: Exception) {
-                // remote download failed
-            }
+            } catch (_: Exception) {}
         }
 
         Result.failure(Exception("Zdjęcie wygasło na ImgBB i nie jest już dostępne w galerii telefonu."))

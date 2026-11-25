@@ -10,60 +10,70 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okio.BufferedSink
-import okio.source
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 class LitterboxApiService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(120, TimeUnit.SECONDS)
-        .readTimeout(300, TimeUnit.SECONDS)
-        .writeTimeout(300, TimeUnit.SECONDS)
+        .readTimeout(600, TimeUnit.SECONDS)
+        .writeTimeout(600, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
+
+    private fun getFileNameAndExt(context: Context, uri: Uri): Pair<String, String> {
+        var name = "video_${System.currentTimeMillis()}.mp4"
+        try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIndex != -1) {
+                    val displayName = cursor.getString(nameIndex)
+                    if (!displayName.isNullOrBlank()) name = displayName
+                }
+            }
+        } catch (_: Exception) {}
+
+        val ext = if (name.contains('.')) name.substringAfterLast('.').lowercase() else "mp4"
+        return Pair(name, ext)
+    }
 
     suspend fun uploadVideo(
         context: Context,
         uri: Uri,
-        timeParam: String // "1h", "12h", "24h", "72h"
+        timeParam: String, // "1h", "12h", "24h", "72h"
+        onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<String> = withContext(Dispatchers.IO) {
+        val (fileName, ext) = getFileNameAndExt(context, uri)
+        val mimeType = context.contentResolver.getType(uri) ?: "video/$ext"
+
+        // Cache to temp file for 100% reliable length and streaming with progress
+        val tempFile = File(context.cacheDir, "litterbox_upload_${System.currentTimeMillis()}.$ext")
+
         try {
-            val contentResolver = context.contentResolver
-            val mimeType = contentResolver.getType(uri) ?: "video/mp4"
-
-            var fileName = "video_${System.currentTimeMillis()}.mp4"
-            var fileSize = -1L
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (cursor.moveToFirst()) {
-                    if (nameIndex != -1) fileName = cursor.getString(nameIndex) ?: fileName
-                    if (sizeIndex != -1) fileSize = cursor.getLong(sizeIndex)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output)
                 }
-            }
+            } ?: return@withContext Result.failure(Exception("Nie można odczytać pliku wideo z galerii."))
 
-            // Stream file to avoid OutOfMemoryError on large videos
-            val fileRequestBody = object : RequestBody() {
-                override fun contentType() = mimeType.toMediaTypeOrNull()
-                override fun contentLength() = fileSize
-                override fun writeTo(sink: BufferedSink) {
-                    contentResolver.openInputStream(uri)?.use { inputStream ->
-                        sink.writeAll(inputStream.source())
-                    } ?: throw Exception("Nie można odczytać pliku wideo: $uri")
-                }
-            }
+            val progressBody = ProgressRequestBody(
+                file = tempFile,
+                contentType = mimeType.toMediaTypeOrNull(),
+                onProgress = onProgress
+            )
 
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("reqtype", "fileupload")
                 .addFormDataPart("time", timeParam)
-                .addFormDataPart("fileToUpload", fileName, fileRequestBody)
+                .addFormDataPart("fileToUpload", fileName, progressBody)
                 .build()
 
             val request = Request.Builder()
                 .url("https://litterbox.catbox.moe/resources/internals/api.php")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
                 .post(requestBody)
                 .build()
 
@@ -72,69 +82,85 @@ class LitterboxApiService {
                 if (response.isSuccessful && responseBody.startsWith("http")) {
                     Result.success(responseBody)
                 } else {
-                    Result.failure(Exception("Błąd Litterbox: $responseBody"))
+                    Result.failure(Exception("Odpowiedź serwera Litterbox (${response.code}): $responseBody"))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception("Błąd wysyłania do Litterbox: ${e.localizedMessage ?: e.javaClass.simpleName}"))
+        } finally {
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
         }
     }
 
     suspend fun reuploadVideoFromUrlOrLocal(
         context: Context,
         image: UploadedImage,
-        timeParam: String
+        timeParam: String,
+        onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<String> = withContext(Dispatchers.IO) {
         // 1. Try local uri if available
         if (!image.localUri.isNullOrBlank()) {
             try {
                 val uri = Uri.parse(image.localUri)
-                val uploadRes = uploadVideo(context, uri, timeParam)
+                val uploadRes = uploadVideo(context, uri, timeParam, onProgress)
                 if (uploadRes.isSuccess) return@withContext uploadRes
-            } catch (e: Exception) {
-                // local file missing or moved
-            }
+            } catch (_: Exception) {}
         }
 
         // 2. Try remote url if still active
         if (image.url.isNotBlank()) {
+            val tempFile = File(context.cacheDir, "reupload_${System.currentTimeMillis()}.mp4")
             try {
-                val downloadReq = Request.Builder().url(image.url).build()
+                val downloadReq = Request.Builder()
+                    .url(image.url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile)")
+                    .build()
+
                 client.newCall(downloadReq).execute().use { response ->
                     if (response.isSuccessful && response.body != null) {
-                        val body = response.body!!
-                        val mimeType = body.contentType()?.toString() ?: "video/mp4"
-                        val bytes = body.bytes()
-
-                        val requestBody = MultipartBody.Builder()
-                            .setType(MultipartBody.FORM)
-                            .addFormDataPart("reqtype", "fileupload")
-                            .addFormDataPart("time", timeParam)
-                            .addFormDataPart(
-                                "fileToUpload",
-                                "reupload_${System.currentTimeMillis()}.mp4",
-                                bytes.toRequestBody(mimeType.toMediaTypeOrNull())
-                            )
-                            .build()
-
-                        val req = Request.Builder()
-                            .url("https://litterbox.catbox.moe/resources/internals/api.php")
-                            .post(requestBody)
-                            .build()
-
-                        client.newCall(req).execute().use { uploadResp ->
-                            val respText = uploadResp.body?.string()?.trim() ?: ""
-                            if (uploadResp.isSuccessful && respText.startsWith("http")) {
-                                return@withContext Result.success(respText)
+                        response.body!!.byteStream().use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                input.copyTo(output)
                             }
                         }
                     }
                 }
-            } catch (e: Exception) {
-                // remote download failed
+
+                if (tempFile.exists() && tempFile.length() > 0) {
+                    val progressBody = ProgressRequestBody(
+                        file = tempFile,
+                        contentType = "video/mp4".toMediaTypeOrNull(),
+                        onProgress = onProgress
+                    )
+
+                    val requestBody = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("reqtype", "fileupload")
+                        .addFormDataPart("time", timeParam)
+                        .addFormDataPart("fileToUpload", "video_${System.currentTimeMillis()}.mp4", progressBody)
+                        .build()
+
+                    val req = Request.Builder()
+                        .url("https://litterbox.catbox.moe/resources/internals/api.php")
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile)")
+                        .post(requestBody)
+                        .build()
+
+                    client.newCall(req).execute().use { uploadResp ->
+                        val respText = uploadResp.body?.string()?.trim() ?: ""
+                        if (uploadResp.isSuccessful && respText.startsWith("http")) {
+                            return@withContext Result.success(respText)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (tempFile.exists()) tempFile.delete()
             }
         }
 
-        Result.failure(Exception("Wideo wygasło na Litterbox i nie jest już dostępne w galerii telefonu."))
+        Result.failure(Exception("Wideo wygasło na Litterbox i nie jest już dostępne w pamięci telefonu."))
     }
 }

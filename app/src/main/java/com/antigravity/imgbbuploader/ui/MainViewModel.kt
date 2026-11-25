@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,7 +26,13 @@ import kotlinx.coroutines.withContext
 
 sealed class UploadState {
     object Idle : UploadState()
-    data class Uploading(val current: Int, val total: Int) : UploadState()
+    data class Uploading(
+        val current: Int,
+        val total: Int,
+        val percent: Int = 0,
+        val bytesUploaded: Long = 0L,
+        val totalBytes: Long = 0L
+    ) : UploadState()
     data class Success(val urls: List<String>) : UploadState()
     data class Error(val message: String) : UploadState()
 }
@@ -68,26 +75,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _defaultExpiration = MutableStateFlow(prefs.defaultExpirationSeconds)
     val defaultExpiration: StateFlow<Long> = _defaultExpiration.asStateFlow()
 
-    // Holds images/videos queued for re-upload expiration selection
     private val _reuploadTargets = MutableStateFlow<List<UploadedImage>?>(null)
     val reuploadTargets: StateFlow<List<UploadedImage>?> = _reuploadTargets.asStateFlow()
 
-    // Clock ticker for updating countdown timers live
     private val _currentTime = MutableStateFlow(System.currentTimeMillis())
     val currentTime: StateFlow<Long> = _currentTime.asStateFlow()
 
     init {
         viewModelScope.launch {
             while (isActive) {
-                delay(10_000) // update every 10 seconds
+                delay(10_000)
                 _currentTime.value = System.currentTimeMillis()
             }
         }
     }
 
-    private fun isVideoUri(uri: Uri): Boolean {
-        val type = app.contentResolver.getType(uri)
-        return type?.startsWith("video/") == true
+    fun isVideoUri(uri: Uri, intentType: String? = null): Boolean {
+        // 1. Check intent type hint
+        if (intentType?.startsWith("video/") == true) return true
+
+        // 2. Check contentResolver mime type
+        val type = try {
+            app.contentResolver.getType(uri)
+        } catch (_: Exception) {
+            null
+        }
+        if (type?.startsWith("video/") == true) return true
+
+        // 3. Check filename extension from OpenableColumns
+        var fileName = uri.lastPathSegment ?: ""
+        try {
+            app.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIndex != -1) {
+                    val name = cursor.getString(nameIndex)
+                    if (!name.isNullOrBlank()) fileName = name
+                }
+            }
+        } catch (_: Exception) {}
+
+        val lower = fileName.lowercase()
+        val videoExtensions = listOf(".mp4", ".mov", ".mkv", ".webm", ".3gp", ".avi", ".ts", ".m4v", ".flv", ".wmv")
+        return videoExtensions.any { lower.endsWith(it) }
     }
 
     fun handleIntent(intent: Intent?) {
@@ -95,34 +124,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val action = intent.action
         val type = intent.type
 
-        if (type?.startsWith("image/") == true || type?.startsWith("video/") == true) {
-            when (action) {
-                Intent.ACTION_SEND -> {
-                    val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                    }
-                    if (uri != null) {
-                        _sharedUris.value = listOf(uri)
-                        _isVideoBatch.value = isVideoUri(uri)
-                    }
+        when (action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 }
-                Intent.ACTION_SEND_MULTIPLE -> {
-                    val uris = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    }
-                    if (!uris.isNullOrEmpty()) {
-                        _sharedUris.value = uris
-                        _isVideoBatch.value = uris.any { isVideoUri(it) }
-                    }
+                if (uri != null) {
+                    _sharedUris.value = listOf(uri)
+                    _isVideoBatch.value = isVideoUri(uri, type)
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (!uris.isNullOrEmpty()) {
+                    _sharedUris.value = uris
+                    _isVideoBatch.value = uris.any { isVideoUri(it, type) }
                 }
             }
         }
+    }
+
+    fun setExplicitPickedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _sharedUris.value = uris
+        _isVideoBatch.value = uris.any { isVideoUri(it) }
     }
 
     fun dismissShareDialog() {
@@ -152,13 +185,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val copiedUrls = mutableListOf<String>()
 
             for ((index, uri) in uris.withIndex()) {
-                _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
-
                 val itemIsVideo = isVideoUri(uri)
+
+                _uploadState.value = UploadState.Uploading(
+                    current = index + 1,
+                    total = total,
+                    percent = 0,
+                    bytesUploaded = 0L,
+                    totalBytes = 0L
+                )
 
                 if (itemIsVideo) {
                     val timeParam = VideoExpirationOption.toParam(expirationSeconds)
-                    val result = litterboxService.uploadVideo(app, uri, timeParam)
+                    val result = litterboxService.uploadVideo(app, uri, timeParam) { bytes, totalBytes, pct ->
+                        _uploadState.value = UploadState.Uploading(
+                            current = index + 1,
+                            total = total,
+                            percent = pct,
+                            bytesUploaded = bytes,
+                            totalBytes = totalBytes
+                        )
+                    }
 
                     result.onSuccess { videoUrl ->
                         val item = UploadedImage(
@@ -176,7 +223,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         uploadedMedia.add(item)
                         copiedUrls.add(videoUrl)
                     }.onFailure { error ->
-                        _uploadState.value = UploadState.Error("Błąd wysyłania wideo ${index + 1}: ${error.localizedMessage}")
+                        _uploadState.value = UploadState.Error(
+                            "Błąd wysyłania wideo (${index + 1}/$total): ${error.localizedMessage}"
+                        )
                         return@launch
                     }
                 } else {
@@ -185,7 +234,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         uri = uri,
                         apiKey = prefs.apiKey,
                         expirationSeconds = expirationSeconds
-                    )
+                    ) { bytes, totalBytes, pct ->
+                        _uploadState.value = UploadState.Uploading(
+                            current = index + 1,
+                            total = total,
+                            percent = pct,
+                            bytesUploaded = bytes,
+                            totalBytes = totalBytes
+                        )
+                    }
 
                     result.onSuccess { data ->
                         val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
@@ -204,7 +261,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         uploadedMedia.add(img)
                         copiedUrls.add(chosenUrl)
                     }.onFailure { error ->
-                        _uploadState.value = UploadState.Error("Błąd przy zdjęciu ${index + 1}: ${error.localizedMessage}")
+                        _uploadState.value = UploadState.Error(
+                            "Błąd przy zdjęciu ${index + 1}: ${error.localizedMessage}"
+                        )
                         return@launch
                     }
                 }
@@ -237,11 +296,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val copiedUrls = mutableListOf<String>()
 
             for ((index, oldMedia) in images.withIndex()) {
-                _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
+                _uploadState.value = UploadState.Uploading(
+                    current = index + 1,
+                    total = total,
+                    percent = 0,
+                    bytesUploaded = 0L,
+                    totalBytes = 0L
+                )
 
                 if (oldMedia.isVideo) {
                     val timeParam = VideoExpirationOption.toParam(expirationSeconds)
-                    val result = litterboxService.reuploadVideoFromUrlOrLocal(app, oldMedia, timeParam)
+                    val result = litterboxService.reuploadVideoFromUrlOrLocal(app, oldMedia, timeParam) { bytes, totalBytes, pct ->
+                        _uploadState.value = UploadState.Uploading(
+                            current = index + 1,
+                            total = total,
+                            percent = pct,
+                            bytesUploaded = bytes,
+                            totalBytes = totalBytes
+                        )
+                    }
 
                     result.onSuccess { newUrl ->
                         val newMedia = oldMedia.copy(
@@ -278,7 +351,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         imageBytes = imageBytes,
                         mimeType = mimeType,
                         expirationSeconds = expirationSeconds
-                    )
+                    ) { bytes, totalBytes, pct ->
+                        _uploadState.value = UploadState.Uploading(
+                            current = index + 1,
+                            total = total,
+                            percent = pct,
+                            bytesUploaded = bytes,
+                            totalBytes = totalBytes
+                        )
+                    }
 
                     uploadResult.onSuccess { data ->
                         val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
