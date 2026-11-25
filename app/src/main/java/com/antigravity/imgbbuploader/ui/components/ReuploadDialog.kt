@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.antigravity.imgbbuploader.data.model.ExpirationOption
 import com.antigravity.imgbbuploader.data.model.UploadedImage
+import com.antigravity.imgbbuploader.data.model.VideoExpirationOption
 
 @Composable
 fun ReuploadDialog(
@@ -29,8 +30,13 @@ fun ReuploadDialog(
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedOption by remember {
+    val isVideo = images.any { it.isVideo }
+
+    var selectedImgOption by remember {
         mutableStateOf(ExpirationOption.fromSeconds(defaultExpiration))
+    }
+    var selectedVideoOption by remember {
+        mutableStateOf(VideoExpirationOption.fromSeconds(defaultExpiration))
     }
 
     AlertDialog(
@@ -46,29 +52,43 @@ fun ReuploadDialog(
         title = {
             Text(
                 text = if (images.size == 1) {
-                    "Odśwież ważność zdjęcia"
+                    if (isVideo) "Odśwież ważność wideo" else "Odśwież ważność zdjęcia"
                 } else {
-                    "Odśwież ważność (${images.size} zdjęć)"
+                    "Odśwież ważność (${images.size} ${if (isVideo) "plików wideo" else "zdjęć"})"
                 }
             )
         },
         text = {
             Column {
                 Text(
-                    text = "Zdjęcie zostanie ponownie wysłane do ImgBB z nowo wybranym czasem ważności, a zaktualizowany link trafi do Twojego schowka.",
+                    text = if (isVideo) {
+                        "Wideo zostanie ponownie wysłane do Litterbox z nowym czasem ważności, a nowy link trafi do schowka."
+                    } else {
+                        "Zdjęcie zostanie ponownie wysłane do ImgBB z nowym czasem ważności, a nowy link trafi do schowka."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                ExpirationPicker(
-                    selectedOption = selectedOption,
-                    onOptionSelected = { selectedOption = it }
-                )
+                if (isVideo) {
+                    VideoExpirationPicker(
+                        selectedOption = selectedVideoOption,
+                        onOptionSelected = { selectedVideoOption = it }
+                    )
+                } else {
+                    ExpirationPicker(
+                        selectedOption = selectedImgOption,
+                        onOptionSelected = { selectedImgOption = it }
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selectedOption.seconds) }
+                onClick = {
+                    val seconds = if (isVideo) selectedVideoOption.seconds else selectedImgOption.seconds
+                    onConfirm(seconds)
+                }
             ) {
                 Text("Odśwież i kopiuj link")
             }

@@ -16,7 +16,8 @@ data class UploadedImage(
     val title: String?,
     val uploadTimestamp: Long,
     val expirationSeconds: Long,
-    val localUri: String? = null
+    val localUri: String? = null,
+    val isVideo: Boolean = false
 ) {
     fun isExpired(): Boolean {
         if (expirationSeconds <= 0) return false

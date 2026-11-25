@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.antigravity.imgbbuploader.data.model.ExpirationOption
+import com.antigravity.imgbbuploader.data.model.VideoExpirationOption
 
 @Composable
 fun ExpirationPicker(
@@ -30,6 +31,41 @@ fun ExpirationPicker(
             modifier = Modifier.padding(bottom = 8.dp)
         )
         ExpirationOption.entries.forEach { option ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOptionSelected(option) }
+                    .padding(vertical = 4.dp)
+            ) {
+                RadioButton(
+                    selected = (option == selectedOption),
+                    onClick = { onOptionSelected(option) }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = option.label,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun VideoExpirationPicker(
+    selectedOption: VideoExpirationOption,
+    onOptionSelected: (VideoExpirationOption) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = "Kiedy usunąć wideo z Litterbox?",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        VideoExpirationOption.entries.forEach { option ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val sharedUris by viewModel.sharedUris.collectAsState()
+                    val isVideoBatch by viewModel.isVideoBatch.collectAsState()
                     val uploadState by viewModel.uploadState.collectAsState()
                     val apiKey by viewModel.apiKey.collectAsState()
                     val defaultExpiration by viewModel.defaultExpiration.collectAsState()
@@ -49,20 +50,23 @@ class MainActivity : ComponentActivity() {
                     HistoryScreen(
                         viewModel = viewModel,
                         onImagesPicked = { uris ->
-                            // When user picks images manually inside the app
+                            // When user picks media manually inside the app
+                            val firstMime = uris.firstOrNull()?.let { contentResolver.getType(it) } ?: ""
+                            val isVideo = firstMime.startsWith("video/")
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND_MULTIPLE
-                                type = "image/*"
+                                type = if (isVideo) "video/*" else "image/*"
                                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                             }
                             viewModel.handleIntent(sendIntent)
                         }
                     )
 
-                    // Upload dialog shown when images are shared or picked
+                    // Upload dialog shown when images or videos are shared or picked
                     if (sharedUris.isNotEmpty() || uploadState !is UploadState.Idle) {
                         UploadDialog(
                             uris = sharedUris,
+                            isVideo = isVideoBatch,
                             uploadState = uploadState,
                             hasApiKey = apiKey.isNotBlank(),
                             defaultExpiration = defaultExpiration,

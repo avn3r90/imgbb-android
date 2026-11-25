@@ -2,7 +2,9 @@ package com.antigravity.imgbbuploader.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,8 +70,8 @@ fun HistoryScreen(
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
             onImagesPicked(uris)
@@ -145,10 +147,14 @@ fun HistoryScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { photoPickerLauncher.launch("image/*") },
+                onClick = {
+                    mediaPickerLauncher.launch(
+                        PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)
+                    )
+                },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Wybierz zdjęcia do wysłania")
+                Icon(Icons.Default.Add, contentDescription = "Wybierz zdjęcia lub wideo")
             }
         }
     ) { innerPadding ->

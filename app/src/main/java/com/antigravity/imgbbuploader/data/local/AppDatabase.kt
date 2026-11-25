@@ -6,7 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.antigravity.imgbbuploader.data.model.UploadedImage
 
-@Database(entities = [UploadedImage::class], version = 2, exportSchema = false)
+@Database(entities = [UploadedImage::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun imageDao(): ImageDao
 

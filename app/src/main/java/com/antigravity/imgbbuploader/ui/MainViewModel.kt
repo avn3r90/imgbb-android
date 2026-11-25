@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.antigravity.imgbbuploader.ImgBBApp
 import com.antigravity.imgbbuploader.data.model.UploadedImage
+import com.antigravity.imgbbuploader.data.model.VideoExpirationOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,12 +42,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = app.database.imageDao()
     private val prefs = app.preferencesManager
     private val apiService = app.apiService
+    private val litterboxService = app.litterboxService
 
     val allImages: StateFlow<List<UploadedImage>> = dao.getAllImages()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _sharedUris = MutableStateFlow<List<Uri>>(emptyList())
     val sharedUris: StateFlow<List<Uri>> = _sharedUris.asStateFlow()
+
+    private val _isVideoBatch = MutableStateFlow(false)
+    val isVideoBatch: StateFlow<Boolean> = _isVideoBatch.asStateFlow()
 
     private val _uploadState = MutableStateFlow<UploadState>(UploadState.Idle)
     val uploadState: StateFlow<UploadState> = _uploadState.asStateFlow()
@@ -63,7 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _defaultExpiration = MutableStateFlow(prefs.defaultExpirationSeconds)
     val defaultExpiration: StateFlow<Long> = _defaultExpiration.asStateFlow()
 
-    // Holds images queued for re-upload expiration selection
+    // Holds images/videos queued for re-upload expiration selection
     private val _reuploadTargets = MutableStateFlow<List<UploadedImage>?>(null)
     val reuploadTargets: StateFlow<List<UploadedImage>?> = _reuploadTargets.asStateFlow()
 
@@ -80,12 +85,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun isVideoUri(uri: Uri): Boolean {
+        val type = app.contentResolver.getType(uri)
+        return type?.startsWith("video/") == true
+    }
+
     fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
         val type = intent.type
 
-        if (type?.startsWith("image/") == true) {
+        if (type?.startsWith("image/") == true || type?.startsWith("video/") == true) {
             when (action) {
                 Intent.ACTION_SEND -> {
                     val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -96,6 +106,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (uri != null) {
                         _sharedUris.value = listOf(uri)
+                        _isVideoBatch.value = isVideoUri(uri)
                     }
                 }
                 Intent.ACTION_SEND_MULTIPLE -> {
@@ -107,6 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (!uris.isNullOrEmpty()) {
                         _sharedUris.value = uris
+                        _isVideoBatch.value = uris.any { isVideoUri(it) }
                     }
                 }
             }
@@ -116,6 +128,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissShareDialog() {
         _sharedUris.value = emptyList()
         _uploadState.value = UploadState.Idle
+        _isVideoBatch.value = false
     }
 
     fun setReuploadTargets(images: List<UploadedImage>?) {
@@ -126,50 +139,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val uris = _sharedUris.value
         if (uris.isEmpty()) return
 
-        val key = prefs.apiKey
-        if (key.isBlank()) {
+        val isVideo = _isVideoBatch.value
+
+        if (!isVideo && prefs.apiKey.isBlank()) {
             _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
             return
         }
 
         viewModelScope.launch {
             val total = uris.size
-            val uploadedImages = mutableListOf<UploadedImage>()
+            val uploadedMedia = mutableListOf<UploadedImage>()
             val copiedUrls = mutableListOf<String>()
 
             for ((index, uri) in uris.withIndex()) {
                 _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
 
-                val result = apiService.uploadImage(
-                    context = app,
-                    uri = uri,
-                    apiKey = key,
-                    expirationSeconds = expirationSeconds
-                )
+                val itemIsVideo = isVideoUri(uri)
 
-                result.onSuccess { data ->
-                    val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
-                    val img = UploadedImage(
-                        remoteId = data.id,
-                        url = data.url,
-                        viewerUrl = data.urlViewer,
-                        deleteUrl = data.deleteUrl,
-                        thumbUrl = data.thumb?.url ?: data.url,
-                        title = data.title,
-                        uploadTimestamp = System.currentTimeMillis(),
-                        expirationSeconds = expirationSeconds,
-                        localUri = uri.toString()
+                if (itemIsVideo) {
+                    val timeParam = VideoExpirationOption.toParam(expirationSeconds)
+                    val result = litterboxService.uploadVideo(app, uri, timeParam)
+
+                    result.onSuccess { videoUrl ->
+                        val item = UploadedImage(
+                            remoteId = videoUrl.substringAfterLast('/'),
+                            url = videoUrl,
+                            viewerUrl = videoUrl,
+                            deleteUrl = null,
+                            thumbUrl = null,
+                            title = videoUrl.substringAfterLast('/'),
+                            uploadTimestamp = System.currentTimeMillis(),
+                            expirationSeconds = expirationSeconds,
+                            localUri = uri.toString(),
+                            isVideo = true
+                        )
+                        uploadedMedia.add(item)
+                        copiedUrls.add(videoUrl)
+                    }.onFailure { error ->
+                        _uploadState.value = UploadState.Error("Błąd wysyłania wideo ${index + 1}: ${error.localizedMessage}")
+                        return@launch
+                    }
+                } else {
+                    val result = apiService.uploadImage(
+                        context = app,
+                        uri = uri,
+                        apiKey = prefs.apiKey,
+                        expirationSeconds = expirationSeconds
                     )
-                    uploadedImages.add(img)
-                    copiedUrls.add(chosenUrl)
-                }.onFailure { error ->
-                    _uploadState.value = UploadState.Error("Błąd przy zdjęciu ${index + 1}: ${error.localizedMessage}")
-                    return@launch
+
+                    result.onSuccess { data ->
+                        val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
+                        val img = UploadedImage(
+                            remoteId = data.id,
+                            url = data.url,
+                            viewerUrl = data.urlViewer,
+                            deleteUrl = data.deleteUrl,
+                            thumbUrl = data.thumb?.url ?: data.url,
+                            title = data.title,
+                            uploadTimestamp = System.currentTimeMillis(),
+                            expirationSeconds = expirationSeconds,
+                            localUri = uri.toString(),
+                            isVideo = false
+                        )
+                        uploadedMedia.add(img)
+                        copiedUrls.add(chosenUrl)
+                    }.onFailure { error ->
+                        _uploadState.value = UploadState.Error("Błąd przy zdjęciu ${index + 1}: ${error.localizedMessage}")
+                        return@launch
+                    }
                 }
             }
 
             // Save to DB
-            dao.insertImages(uploadedImages)
+            dao.insertImages(uploadedMedia)
 
             // Copy to clipboard
             withContext(Dispatchers.Main) {
@@ -184,58 +226,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             _uploadState.value = UploadState.Success(copiedUrls)
             _sharedUris.value = emptyList()
+            _isVideoBatch.value = false
         }
     }
 
     fun startReupload(images: List<UploadedImage>, expirationSeconds: Long) {
-        val key = prefs.apiKey
-        if (key.isBlank()) {
-            _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
-            return
-        }
-
         viewModelScope.launch {
             val total = images.size
             val updatedImages = mutableListOf<UploadedImage>()
             val copiedUrls = mutableListOf<String>()
 
-            for ((index, oldImg) in images.withIndex()) {
+            for ((index, oldMedia) in images.withIndex()) {
                 _uploadState.value = UploadState.Uploading(current = index + 1, total = total)
 
-                val bytesResult = apiService.getImageBytesForReupload(app, oldImg)
-                if (bytesResult.isFailure) {
-                    _uploadState.value = UploadState.Error(
-                        "Nie udało się pobrać zdjęcia: ${bytesResult.exceptionOrNull()?.localizedMessage}"
-                    )
-                    return@launch
-                }
+                if (oldMedia.isVideo) {
+                    val timeParam = VideoExpirationOption.toParam(expirationSeconds)
+                    val result = litterboxService.reuploadVideoFromUrlOrLocal(app, oldMedia, timeParam)
 
-                val (imageBytes, mimeType) = bytesResult.getOrThrow()
+                    result.onSuccess { newUrl ->
+                        val newMedia = oldMedia.copy(
+                            remoteId = newUrl.substringAfterLast('/'),
+                            url = newUrl,
+                            viewerUrl = newUrl,
+                            uploadTimestamp = System.currentTimeMillis(),
+                            expirationSeconds = expirationSeconds
+                        )
+                        updatedImages.add(newMedia)
+                        copiedUrls.add(newUrl)
+                    }.onFailure { error ->
+                        _uploadState.value = UploadState.Error("Błąd odświeżania wideo: ${error.localizedMessage}")
+                        return@launch
+                    }
+                } else {
+                    if (prefs.apiKey.isBlank()) {
+                        _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
+                        return@launch
+                    }
 
-                val uploadResult = apiService.uploadImageBytes(
-                    apiKey = key,
-                    imageBytes = imageBytes,
-                    mimeType = mimeType,
-                    expirationSeconds = expirationSeconds
-                )
+                    val bytesResult = apiService.getImageBytesForReupload(app, oldMedia)
+                    if (bytesResult.isFailure) {
+                        _uploadState.value = UploadState.Error(
+                            "Nie udało się pobrać zdjęcia: ${bytesResult.exceptionOrNull()?.localizedMessage}"
+                        )
+                        return@launch
+                    }
 
-                uploadResult.onSuccess { data ->
-                    val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
-                    val newImg = oldImg.copy(
-                        remoteId = data.id,
-                        url = data.url,
-                        viewerUrl = data.urlViewer,
-                        deleteUrl = data.deleteUrl,
-                        thumbUrl = data.thumb?.url ?: data.url,
-                        title = data.title,
-                        uploadTimestamp = System.currentTimeMillis(),
+                    val (imageBytes, mimeType) = bytesResult.getOrThrow()
+
+                    val uploadResult = apiService.uploadImageBytes(
+                        apiKey = prefs.apiKey,
+                        imageBytes = imageBytes,
+                        mimeType = mimeType,
                         expirationSeconds = expirationSeconds
                     )
-                    updatedImages.add(newImg)
-                    copiedUrls.add(chosenUrl)
-                }.onFailure { error ->
-                    _uploadState.value = UploadState.Error("Błąd wysyłania: ${error.localizedMessage}")
-                    return@launch
+
+                    uploadResult.onSuccess { data ->
+                        val chosenUrl = if (prefs.copyDirectUrl) data.url else (data.urlViewer ?: data.url)
+                        val newImg = oldMedia.copy(
+                            remoteId = data.id,
+                            url = data.url,
+                            viewerUrl = data.urlViewer,
+                            deleteUrl = data.deleteUrl,
+                            thumbUrl = data.thumb?.url ?: data.url,
+                            title = data.title,
+                            uploadTimestamp = System.currentTimeMillis(),
+                            expirationSeconds = expirationSeconds
+                        )
+                        updatedImages.add(newImg)
+                        copiedUrls.add(chosenUrl)
+                    }.onFailure { error ->
+                        _uploadState.value = UploadState.Error("Błąd wysyłania: ${error.localizedMessage}")
+                        return@launch
+                    }
                 }
             }
 
@@ -245,9 +307,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 copyToClipboard(copiedUrls)
                 val msg = if (copiedUrls.size == 1) {
-                    "Odświeżono zdjęcie i skopiowano nowy link!"
+                    "Odświeżono plik i skopiowano nowy link!"
                 } else {
-                    "Odświeżono ${copiedUrls.size} zdjęć i skopiowano nowe linki!"
+                    "Odświeżono ${copiedUrls.size} plików i skopiowano nowe linki!"
                 }
                 Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
             }
@@ -262,7 +324,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (urls.isEmpty()) return
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val text = urls.joinToString("\n")
-        val clip = ClipData.newPlainText("ImgBB Linki", text)
+        val clip = ClipData.newPlainText("Linki", text)
         clipboard.setPrimaryClip(clip)
     }
 

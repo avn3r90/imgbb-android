@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -29,12 +30,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.antigravity.imgbbuploader.data.model.ExpirationOption
+import com.antigravity.imgbbuploader.data.model.VideoExpirationOption
 import com.antigravity.imgbbuploader.ui.UploadState
 import com.antigravity.imgbbuploader.ui.components.ExpirationPicker
+import com.antigravity.imgbbuploader.ui.components.VideoExpirationPicker
 
 @Composable
 fun UploadDialog(
     uris: List<Uri>,
+    isVideo: Boolean,
     uploadState: UploadState,
     hasApiKey: Boolean,
     defaultExpiration: Long,
@@ -44,8 +48,11 @@ fun UploadDialog(
     onRequestApiKey: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedOption by remember {
+    var selectedImgOption by remember {
         mutableStateOf(ExpirationOption.fromSeconds(defaultExpiration))
+    }
+    var selectedVideoOption by remember {
+        mutableStateOf(VideoExpirationOption.fromSeconds(defaultExpiration))
     }
 
     AlertDialog(
@@ -56,7 +63,7 @@ fun UploadDialog(
         },
         icon = {
             Icon(
-                Icons.Default.CloudUpload,
+                imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.CloudUpload,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
@@ -64,7 +71,9 @@ fun UploadDialog(
         },
         title = {
             Text(
-                text = if (uris.isNotEmpty()) {
+                text = if (isVideo) {
+                    "Wysyłanie do Litterbox (${uris.size} ${if (uris.size == 1) "wideo" else "filmów"})"
+                } else if (uris.isNotEmpty()) {
                     "Wysyłanie do ImgBB (${uris.size} ${if (uris.size == 1) "zdjęcie" else "zdjęć"})"
                 } else {
                     "Wysyłanie do ImgBB"
@@ -76,40 +85,53 @@ fun UploadDialog(
             Column {
                 when (uploadState) {
                     is UploadState.Idle -> {
-                        if (!hasApiKey) {
+                        if (isVideo) {
                             Text(
-                                text = "Uwaga: Nie skonfigurowano jeszcze klucza API ImgBB!",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium
+                                text = "Wykryto pliki wideo. Zostaną automatycznie wysłane do serwisu Litterbox (bez potrzeby logowania czy klucza API).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = onRequestApiKey,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Wprowadź klucz API")
-                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            VideoExpirationPicker(
+                                selectedOption = selectedVideoOption,
+                                onOptionSelected = { selectedVideoOption = it }
+                            )
                         } else {
-                            ExpirationPicker(
-                                selectedOption = selectedOption,
-                                onOptionSelected = { selectedOption = it }
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Checkbox(
-                                    checked = copyDirectUrl,
-                                    onCheckedChange = onCopyDirectUrlChanged
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                            if (!hasApiKey) {
                                 Text(
-                                    text = "Kopiuj bezpośredni link (.jpg / .png)",
-                                    style = MaterialTheme.typography.bodySmall
+                                    text = "Uwaga: Nie skonfigurowano jeszcze klucza API ImgBB!",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = onRequestApiKey,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Wprowadź klucz API")
+                                }
+                            } else {
+                                ExpirationPicker(
+                                    selectedOption = selectedImgOption,
+                                    onOptionSelected = { selectedImgOption = it }
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Checkbox(
+                                        checked = copyDirectUrl,
+                                        onCheckedChange = onCopyDirectUrlChanged
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Kopiuj bezpośredni link (.jpg / .png)",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
                         }
                     }
@@ -123,7 +145,7 @@ fun UploadDialog(
                             CircularProgressIndicator()
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Wysyłanie zdjęcia ${uploadState.current} z ${uploadState.total}…",
+                                text = "Wysyłanie ${uploadState.current} z ${uploadState.total}…",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -142,7 +164,7 @@ fun UploadDialog(
                     }
                     is UploadState.Success -> {
                         Text(
-                            text = "Gotowe! Wysłano ${uploadState.urls.size} zdjęć i automatycznie skopiowano linki do schowka.",
+                            text = "Gotowe! Wysłano ${uploadState.urls.size} ${if (isVideo) "wideo" else "zdjęć"} i automatycznie skopiowano linki do schowka.",
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -153,9 +175,12 @@ fun UploadDialog(
         confirmButton = {
             when (uploadState) {
                 is UploadState.Idle -> {
-                    if (hasApiKey) {
+                    if (isVideo || hasApiKey) {
                         Button(
-                            onClick = { onUploadClicked(selectedOption.seconds) }
+                            onClick = {
+                                val seconds = if (isVideo) selectedVideoOption.seconds else selectedImgOption.seconds
+                                onUploadClicked(seconds)
+                            }
                         ) {
                             Text("Wyślij i kopiuj linki")
                         }
@@ -163,7 +188,10 @@ fun UploadDialog(
                 }
                 is UploadState.Error -> {
                     Button(
-                        onClick = { onUploadClicked(selectedOption.seconds) }
+                        onClick = {
+                            val seconds = if (isVideo) selectedVideoOption.seconds else selectedImgOption.seconds
+                            onUploadClicked(seconds)
+                        }
                     ) {
                         Text("Spróbuj ponownie")
                     }

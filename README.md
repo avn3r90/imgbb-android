@@ -1,38 +1,28 @@
-# ImgBB Uploader dla Androida
+# ImgBB & Video Uploader dla Androida
 
-Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack Compose + Room + OkHttp**) do szybkiego wysyłania zdjęć do serwisu **ImgBB.com** z poziomu systemowego menu „Udostępnij”.
+Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack Compose + Room + OkHttp**) do szybkiego wysyłania zdjęć (ImgBB) oraz wideo (Litterbox) z poziomu systemowego menu „Udostępnij”.
 
 ---
 
 ## 🚀 Główne funkcje
 
 1. **Integracja z menu „Udostępnij” (Share Sheet):**
-   * Wybierz jedno lub wiele zdjęć (np. 5 sztuk) w dowolnej aplikacji galerii (Google Zdjęcia, Galeria Samsung, itp.) i kliknij **Udostępnij -> ImgBB Uploader**.
+   * Wybierz zdjęcia lub wideo w dowolnej aplikacji galerii i kliknij **Udostępnij -> ImgBB Uploader**.
+   * Aplikacja **automatycznie rozpoznaje typ pliku**:
+     * Zdjęcia (`image/*`) $\rightarrow$ wysyłane do **ImgBB**.
+     * Wideo (`video/*`) $\rightarrow$ wysyłane strumieniowo do **Litterbox** (bez limitu konta, do 1 GB).
 2. **Pytanie o czas wygaśnięcia (Expiration):**
-   * Przed wysłaniem aplikacja wyświetla okno z pytaniem: *Kiedy usunąć zdjęcia?*
-   * Obsługiwane opcje zgodne z API ImgBB:
-     * 5 minut
-     * 15 minut
-     * 1 godzina
-     * 1 dzień
-     * 3 dni
-     * 1 tydzień
-     * 1 miesiąc (30 dni)
-     * Nigdy (bez limitu)
+   * Przed wysłaniem aplikacja pyta: *Kiedy usunąć pliki?*
+   * **Dla zdjęć (ImgBB):** 5 min, 15 min, 1h, 1 dzień, 3 dni, 1 tydzień, 1 miesiąc, Nigdy.
+   * **Dla wideo (Litterbox):** 1 godzina, 12 godzin, 24 godziny (1 dzień), 72 godziny (3 dni).
 3. **Automatyczne kopiowanie do schowka:**
-   * Po zakończeniu wysyłania wszystkie wygenerowane linki są automatycznie scalane (oddzielone nową linią) i kopiowane do schowka systemowego.
-   * Możliwość wyboru w ustawieniach: kopiowanie bezpośredniego linku do pliku graficznego (`.jpg`/`.png`) lub linku do strony podglądu na ibb.co.
-4. **Dashboard z historią i odliczaniem czasu:**
-   * Lista wszystkich wcześniej wysłanych zdjęć z miniaturkami i datą wysłania.
-   * **Żywe odliczanie czasu:** precyzyjna informacja, ile czasu pozostało do wygaśnięcia danego zdjęcia (*"Pozostało: 3d 14h"*, *"Pozostało: 42 min"*, *"Wygasło"*, *"Bezterminowo"*).
-   * Kolorowe etykiety statusu: zielony (aktywne), żółty (kończy się ważność), czerwony (wygasło), niebieski (na zawsze).
-   * Filtrowanie: *Wszystkie*, *Aktywne*, *Wygasłe*.
-5. **Wielokrotny wybór (Multi-select) i masowe kopiowanie:**
-   * Zaznacz pojedyncze zdjęcia lub kliknij *Zaznacz wszystko*.
-   * Jeden przycisk kopiuje linki wszystkich zaznaczonych zdjęć naraz do schowka.
-   * Możliwość masowego usuwania wpisów z historii.
-6. **Dodawanie zdjęć bezpośrednio z aplikacji:**
-   * Przycisk `+` (FAB) w prawym dolnym rogu pozwala wybrać zdjęcia z galerii bez konieczności wychodzenia do zewnętrznej aplikacji.
+   * Po zakończeniu wysyłania linki są automatycznie łączone i kopiowane do schowka.
+4. **Dashboard z historią, miniaturkami i odliczaniem:**
+   * Lista wysłanych zdjęć i filmów z etykietami `[WIDEO]`, miniaturkami klatek (Coil Video Decoder) oraz żywym odliczaniem do usunięcia.
+   * Funkcja **Odśwież (Reupload):** ponowne wysłanie pliku z nowym czasem wygaśnięcia bezpośrednio z poziomu aplikacji.
+   * Funkcja **Zaznacz wszystko** i masowe kopiowanie linków.
+5. **Wybieranie multimediów w aplikacji:**
+   * Przycisk `+` (FAB) otwiera nowoczesny systemowy próbnik zdjęć i filmów.
 
 ---
 
