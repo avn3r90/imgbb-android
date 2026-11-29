@@ -12,7 +12,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.antigravity.imgbbuploader.ImgBBApp
 import com.antigravity.imgbbuploader.data.model.UploadedImage
-import com.antigravity.imgbbuploader.data.model.VideoExpirationOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = app.database.imageDao()
     private val prefs = app.preferencesManager
     private val apiService = app.apiService
-    private val litterboxService = app.litterboxService
+    private val gofileService = app.gofileService
 
     val allImages: StateFlow<List<UploadedImage>> = dao.getAllImages()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -196,8 +195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 if (itemIsVideo) {
-                    val timeParam = VideoExpirationOption.toParam(expirationSeconds)
-                    val result = litterboxService.uploadVideo(app, uri, timeParam) { bytes, totalBytes, pct ->
+                    val result = gofileService.uploadVideo(app, uri) { bytes, totalBytes, pct ->
                         _uploadState.value = UploadState.Uploading(
                             current = index + 1,
                             total = total,
@@ -224,7 +222,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         copiedUrls.add(videoUrl)
                     }.onFailure { error ->
                         _uploadState.value = UploadState.Error(
-                            "Błąd wysyłania wideo (${index + 1}/$total): ${error.localizedMessage}"
+                            "Błąd wysyłania do Gofile (${index + 1}/$total): ${error.localizedMessage}"
                         )
                         return@launch
                     }
@@ -305,8 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 if (oldMedia.isVideo) {
-                    val timeParam = VideoExpirationOption.toParam(expirationSeconds)
-                    val result = litterboxService.reuploadVideoFromUrlOrLocal(app, oldMedia, timeParam) { bytes, totalBytes, pct ->
+                    val result = gofileService.reuploadVideoFromUrlOrLocal(app, oldMedia) { bytes, totalBytes, pct ->
                         _uploadState.value = UploadState.Uploading(
                             current = index + 1,
                             total = total,

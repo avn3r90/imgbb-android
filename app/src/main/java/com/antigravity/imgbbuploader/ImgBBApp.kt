@@ -6,8 +6,8 @@ import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
 import com.antigravity.imgbbuploader.data.local.AppDatabase
 import com.antigravity.imgbbuploader.data.local.PreferencesManager
+import com.antigravity.imgbbuploader.data.remote.GofileApiService
 import com.antigravity.imgbbuploader.data.remote.ImgBBApiService
-import com.antigravity.imgbbuploader.data.remote.LitterboxApiService
 
 class ImgBBApp : Application() {
     lateinit var database: AppDatabase
@@ -15,7 +15,7 @@ class ImgBBApp : Application() {
     lateinit var preferencesManager: PreferencesManager
         private set
     val apiService: ImgBBApiService by lazy { ImgBBApiService() }
-    val litterboxService: LitterboxApiService by lazy { LitterboxApiService() }
+    val gofileService: GofileApiService by lazy { GofileApiService() }
 
     override fun onCreate() {
         super.onCreate()

@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.antigravity.imgbbuploader.data.model.UploadedImage
+import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -14,14 +16,42 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
-class LitterboxApiService {
+data class GofileResponse(
+    @SerializedName("status") val status: String,
+    @SerializedName("data") val data: GofileData?
+)
+
+data class GofileData(
+    @SerializedName("downloadPage") val downloadPage: String?,
+    @SerializedName("code") val code: String?,
+    @SerializedName("id") val id: String?,
+    @SerializedName("name") val name: String?,
+    @SerializedName("parentFolder") val parentFolder: String?
+)
+
+data class GofileServersResponse(
+    @SerializedName("status") val status: String,
+    @SerializedName("data") val data: GofileServersData?
+)
+
+data class GofileServersData(
+    @SerializedName("servers") val servers: List<GofileServerItem>?
+)
+
+data class GofileServerItem(
+    @SerializedName("name") val name: String
+)
+
+class GofileApiService {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(60, TimeUnit.SECONDS)
         .readTimeout(600, TimeUnit.SECONDS)
         .writeTimeout(600, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
+
+    private val gson = Gson()
 
     private fun getFileNameAndExt(context: Context, uri: Uri): Pair<String, String> {
         var name = "video_${System.currentTimeMillis()}.mp4"
@@ -39,17 +69,35 @@ class LitterboxApiService {
         return Pair(name, ext)
     }
 
+    private suspend fun getBestServer(): String = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url("https://api.gofile.io/servers")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36")
+                .build()
+            client.newCall(req).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string() ?: ""
+                    val serverResp = gson.fromJson(body, GofileServersResponse::class.java)
+                    val serverName = serverResp?.data?.servers?.firstOrNull()?.name
+                    if (!serverName.isNullOrBlank()) {
+                        return@withContext serverName
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        "store4" // fallback default
+    }
+
     suspend fun uploadVideo(
         context: Context,
         uri: Uri,
-        timeParam: String, // "1h", "12h", "24h", "72h"
         onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<String> = withContext(Dispatchers.IO) {
         val (fileName, ext) = getFileNameAndExt(context, uri)
         val mimeType = context.contentResolver.getType(uri) ?: "video/$ext"
 
-        // Cache to temp file for 100% reliable length and streaming with progress
-        val tempFile = File(context.cacheDir, "litterbox_upload_${System.currentTimeMillis()}.$ext")
+        val tempFile = File(context.cacheDir, "gofile_upload_${System.currentTimeMillis()}.$ext")
 
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -66,27 +114,50 @@ class LitterboxApiService {
 
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("reqtype", "fileupload")
-                .addFormDataPart("time", timeParam)
-                .addFormDataPart("fileToUpload", fileName, progressBody)
+                .addFormDataPart("file", fileName, progressBody)
                 .build()
 
-            val request = Request.Builder()
-                .url("https://litterbox.catbox.moe/resources/internals/api.php")
+            // Try primary endpoint first: https://upload.gofile.io/uploadfile
+            val primaryRequest = Request.Builder()
+                .url("https://upload.gofile.io/uploadfile")
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
                 .post(requestBody)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string()?.trim() ?: ""
-                if (response.isSuccessful && responseBody.startsWith("http")) {
-                    Result.success(responseBody)
-                } else {
-                    Result.failure(Exception("Odpowiedź serwera Litterbox (${response.code}): $responseBody"))
+            try {
+                client.newCall(primaryRequest).execute().use { response ->
+                    val text = response.body?.string() ?: ""
+                    if (response.isSuccessful) {
+                        val parsed = gson.fromJson(text, GofileResponse::class.java)
+                        if (parsed.status == "ok" && !parsed.data?.downloadPage.isNullOrBlank()) {
+                            return@withContext Result.success(parsed.data!!.downloadPage!!)
+                        }
+                    }
                 }
+            } catch (_: Exception) {
+                // Try fallback server
+            }
+
+            // Fallback: request dynamic server
+            val serverName = getBestServer()
+            val fallbackRequest = Request.Builder()
+                .url("https://$serverName.gofile.io/contents/uploadfile")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36")
+                .post(requestBody)
+                .build()
+
+            client.newCall(fallbackRequest).execute().use { response ->
+                val text = response.body?.string() ?: ""
+                if (response.isSuccessful) {
+                    val parsed = gson.fromJson(text, GofileResponse::class.java)
+                    if (parsed.status == "ok" && !parsed.data?.downloadPage.isNullOrBlank()) {
+                        return@withContext Result.success(parsed.data!!.downloadPage!!)
+                    }
+                }
+                Result.failure(Exception("Błąd serwera Gofile: $text"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Błąd wysyłania do Litterbox: ${e.localizedMessage ?: e.javaClass.simpleName}"))
+            Result.failure(Exception("Błąd wysyłania do Gofile: ${e.localizedMessage ?: e.javaClass.simpleName}"))
         } finally {
             if (tempFile.exists()) {
                 tempFile.delete()
@@ -97,14 +168,13 @@ class LitterboxApiService {
     suspend fun reuploadVideoFromUrlOrLocal(
         context: Context,
         image: UploadedImage,
-        timeParam: String,
         onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
     ): Result<String> = withContext(Dispatchers.IO) {
         // 1. Try local uri if available
         if (!image.localUri.isNullOrBlank()) {
             try {
                 val uri = Uri.parse(image.localUri)
-                val uploadRes = uploadVideo(context, uri, timeParam, onProgress)
+                val uploadRes = uploadVideo(context, uri, onProgress)
                 if (uploadRes.isSuccess) return@withContext uploadRes
             } catch (_: Exception) {}
         }
@@ -137,21 +207,20 @@ class LitterboxApiService {
 
                     val requestBody = MultipartBody.Builder()
                         .setType(MultipartBody.FORM)
-                        .addFormDataPart("reqtype", "fileupload")
-                        .addFormDataPart("time", timeParam)
-                        .addFormDataPart("fileToUpload", "video_${System.currentTimeMillis()}.mp4", progressBody)
+                        .addFormDataPart("file", "video_${System.currentTimeMillis()}.mp4", progressBody)
                         .build()
 
                     val req = Request.Builder()
-                        .url("https://litterbox.catbox.moe/resources/internals/api.php")
+                        .url("https://upload.gofile.io/uploadfile")
                         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile)")
                         .post(requestBody)
                         .build()
 
                     client.newCall(req).execute().use { uploadResp ->
-                        val respText = uploadResp.body?.string()?.trim() ?: ""
-                        if (uploadResp.isSuccessful && respText.startsWith("http")) {
-                            return@withContext Result.success(respText)
+                        val respText = uploadResp.body?.string() ?: ""
+                        val parsed = gson.fromJson(respText, GofileResponse::class.java)
+                        if (uploadResp.isSuccessful && parsed?.status == "ok" && !parsed.data?.downloadPage.isNullOrBlank()) {
+                            return@withContext Result.success(parsed.data!!.downloadPage!!)
                         }
                     }
                 }
@@ -161,6 +230,6 @@ class LitterboxApiService {
             }
         }
 
-        Result.failure(Exception("Wideo wygasło na Litterbox i nie jest już dostępne w pamięci telefonu."))
+        Result.failure(Exception("Wideo wygasło i nie jest już dostępne w pamięci telefonu."))
     }
 }

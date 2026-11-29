@@ -88,7 +88,7 @@ fun UploadDialog(
         title = {
             Text(
                 text = if (isVideo) {
-                    "Wysyłanie do Litterbox (${uris.size} ${if (uris.size == 1) "wideo" else "filmów"})"
+                    "Wysyłanie do Gofile.io (${uris.size} ${if (uris.size == 1) "wideo" else "filmów"})"
                 } else if (uris.isNotEmpty()) {
                     "Wysyłanie do ImgBB (${uris.size} ${if (uris.size == 1) "zdjęcie" else "zdjęć"})"
                 } else {
@@ -103,7 +103,7 @@ fun UploadDialog(
                     is UploadState.Idle -> {
                         if (isVideo) {
                             Text(
-                                text = "Wykryto pliki wideo. Zostaną wysłane do serwisu Litterbox (bez logowania ani klucza API, limit 1 GB).",
+                                text = "Wykryto pliki wideo. Zostaną wysłane do serwisu Gofile.io (bez logowania ani klucza API, bez limitu rozmiaru).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

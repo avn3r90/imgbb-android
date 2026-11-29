@@ -60,7 +60,7 @@ fun VideoExpirationPicker(
 ) {
     Column(modifier = modifier) {
         Text(
-            text = "Kiedy usunąć wideo z Litterbox?",
+            text = "Retencja wideo na Gofile.io:",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(bottom = 8.dp)

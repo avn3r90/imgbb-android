@@ -62,7 +62,7 @@ fun ReuploadDialog(
             Column {
                 Text(
                     text = if (isVideo) {
-                        "Wideo zostanie ponownie wysłane do Litterbox z nowym czasem ważności, a nowy link trafi do schowka."
+                        "Wideo zostanie ponownie wysłane do Gofile.io, a nowy link trafi do schowka."
                     } else {
                         "Zdjęcie zostanie ponownie wysłane do ImgBB z nowym czasem ważności, a nowy link trafi do schowka."
                     },

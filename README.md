@@ -1,6 +1,6 @@
 # ImgBB & Video Uploader dla Androida
 
-Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack Compose + Room + OkHttp**) do szybkiego wysyłania zdjęć (ImgBB) oraz wideo (Litterbox) z poziomu systemowego menu „Udostępnij”.
+Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack Compose + Room + OkHttp**) do szybkiego wysyłania zdjęć (ImgBB) oraz wideo (Gofile.io) z poziomu systemowego menu „Udostępnij”.
 
 ---
 
@@ -10,18 +10,20 @@ Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack C
    * Wybierz zdjęcia lub wideo w dowolnej aplikacji galerii i kliknij **Udostępnij -> ImgBB Uploader**.
    * Aplikacja **automatycznie rozpoznaje typ pliku**:
      * Zdjęcia (`image/*`) $\rightarrow$ wysyłane do **ImgBB**.
-     * Wideo (`video/*`) $\rightarrow$ wysyłane strumieniowo do **Litterbox** (bez limitu konta, do 1 GB).
+     * Wideo (`video/*`) $\rightarrow$ wysyłane z paskiem postępu na żywo do **Gofile.io** (bez limitu rozmiaru, bez logowania).
 2. **Pytanie o czas wygaśnięcia (Expiration):**
-   * Przed wysłaniem aplikacja pyta: *Kiedy usunąć pliki?*
-   * **Dla zdjęć (ImgBB):** 5 min, 15 min, 1h, 1 dzień, 3 dni, 1 tydzień, 1 miesiąc, Nigdy.
-   * **Dla wideo (Litterbox):** 1 godzina, 12 godzin, 24 godziny (1 dzień), 72 godziny (3 dni).
-3. **Automatyczne kopiowanie do schowka:**
-   * Po zakończeniu wysyłania linki są automatycznie łączone i kopiowane do schowka.
-4. **Dashboard z historią, miniaturkami i odliczaniem:**
-   * Lista wysłanych zdjęć i filmów z etykietami `[WIDEO]`, miniaturkami klatek (Coil Video Decoder) oraz żywym odliczaniem do usunięcia.
-   * Funkcja **Odśwież (Reupload):** ponowne wysłanie pliku z nowym czasem wygaśnięcia bezpośrednio z poziomu aplikacji.
+   * Przed wysłaniem aplikacja pyta o czas ważności plików:
+     * **Dla zdjęć (ImgBB):** 5 min, 15 min, 1h, 1 dzień, 3 dni, 1 tydzień, 1 miesiąc, Nigdy.
+     * **Dla wideo (Gofile.io):** 1 dzień, 3 dni, 7 dni, 10 dni (standard Gofile), 30 dni, bez limitu.
+3. **Pasek postępu na żywo (procenty + MB):**
+   * Podczas przesyłania aplikacja wyświetla dokładny postęp (np. `Wysyłanie 1 z 1: 45% (18.2 MB / 40.5 MB)`).
+4. **Automatyczne kopiowanie do schowka:**
+   * Po zakończeniu wysyłania linki (`ibb.co` lub `gofile.io/d/...`) są automatycznie kopiowane do schowka.
+5. **Dashboard z historią, miniaturkami i odliczaniem:**
+   * Lista wysłanych zdjęć i filmów z etykietami `[WIDEO]`, miniaturkami klatek (Coil Video Decoder) oraz żywym odliczaniem.
+   * Funkcja **Odśwież (Reupload):** ponowne wysłanie pliku bezpośrednio z poziomu aplikacji.
    * Funkcja **Zaznacz wszystko** i masowe kopiowanie linków.
-5. **Wybieranie multimediów w aplikacji:**
+6. **Wybieranie multimediów w aplikacji:**
    * Przycisk `+` (FAB) otwiera nowoczesny systemowy próbnik zdjęć i filmów.
 
 ---
