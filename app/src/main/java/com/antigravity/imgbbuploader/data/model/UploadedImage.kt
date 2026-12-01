@@ -25,6 +25,12 @@ data class UploadedImage(
         return System.currentTimeMillis() >= expiryTime
     }
 
+    fun isExpiredOlderThan(millis: Long, now: Long = System.currentTimeMillis()): Boolean {
+        if (expirationSeconds <= 0) return false
+        val expiryTime = uploadTimestamp + (expirationSeconds * 1000L)
+        return now >= expiryTime + millis
+    }
+
     fun getRemainingMillis(): Long? {
         if (expirationSeconds <= 0) return null
         val expiryTime = uploadTimestamp + (expirationSeconds * 1000L)

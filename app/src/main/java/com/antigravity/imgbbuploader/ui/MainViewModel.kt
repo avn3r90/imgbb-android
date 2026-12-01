@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 sealed class UploadState {
     object Idle : UploadState()
@@ -65,7 +66,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedIds: StateFlow<Set<Long>> = _selectedIds.asStateFlow()
 
-    private val _filter = MutableStateFlow(FilterType.ALL)
+    private val _filter = MutableStateFlow(FilterType.ACTIVE)
     val filter: StateFlow<FilterType> = _filter.asStateFlow()
 
     private val _apiKey = MutableStateFlow(prefs.apiKey)
@@ -82,10 +83,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            allImages.collect { images ->
+                cleanupOldExpiredImages(images)
+            }
+        }
+        viewModelScope.launch {
             while (isActive) {
                 delay(10_000)
-                _currentTime.value = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                _currentTime.value = now
+                cleanupOldExpiredImages(allImages.value)
             }
+        }
+    }
+
+    private suspend fun cleanupOldExpiredImages(images: List<UploadedImage>) {
+        if (images.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val sevenDaysMillis = TimeUnit.DAYS.toMillis(7)
+        val expiredIds = images
+            .filter { it.isExpiredOlderThan(sevenDaysMillis, now) }
+            .map { it.id }
+        if (expiredIds.isNotEmpty()) {
+            dao.deleteImagesByIds(expiredIds)
         }
     }
 
