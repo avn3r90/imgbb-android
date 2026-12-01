@@ -76,9 +76,11 @@ fun ImageCard(
 
     val dateFormatter = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
     val uploadDateText = dateFormatter.format(Date(image.uploadTimestamp))
+    val displayName = image.title?.takeIf { it.isNotBlank() }
+        ?: image.url.substringAfterLast('/').ifBlank { image.url }
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -91,26 +93,29 @@ fun ImageCard(
             .border(
                 width = if (isSelected) 2.dp else 0.5.dp,
                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.3f),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .clickable { onToggleSelect() }
     ) {
         Row(
             modifier = Modifier
-                .padding(12.dp)
+                .padding(10.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
                 checked = isSelected,
-                onCheckedChange = { onToggleSelect() }
+                onCheckedChange = { onToggleSelect() },
+                modifier = Modifier.size(32.dp)
             )
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             // Media Thumbnail
             Box(
                 modifier = Modifier
-                    .size(68.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(104.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Color.Gray.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -120,7 +125,7 @@ fun ImageCard(
                         .videoFrameMillis(1000)
                         .crossfade(true)
                         .build(),
-                    contentDescription = null,
+                    contentDescription = displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize()
                 )
@@ -128,15 +133,15 @@ fun ImageCard(
                 if (image.isVideo) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(4.dp)
+                            .padding(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayCircle,
                             contentDescription = "Wideo",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -144,7 +149,7 @@ fun ImageCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Details
+            // Details + horizontal actions under text
             Column(
                 modifier = Modifier.weight(1f)
             ) {
@@ -154,7 +159,7 @@ fun ImageCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "WIDEO",
@@ -168,12 +173,14 @@ fun ImageCard(
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
-                        text = image.url,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        maxLines = 1,
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
                     text = "Wysłano: $uploadDateText",
@@ -181,7 +188,7 @@ fun ImageCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Expiration badge
                 Box(
@@ -199,62 +206,65 @@ fun ImageCard(
                         )
                     )
                 }
-            }
 
-            // Actions
-            Column(
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                IconButton(
-                    onClick = onCopy,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Kopiuj link",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(6.dp))
 
-                IconButton(
-                    onClick = onReupload,
-                    modifier = Modifier.size(34.dp)
+                // Horizontal actions row below text
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Odśwież / Przedłuż ważność",
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                    IconButton(
+                        onClick = onCopy,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Kopiuj link",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
 
-                IconButton(
-                    onClick = {
-                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(image.url))
-                        context.startActivity(browserIntent)
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInBrowser,
-                        contentDescription = "Otwórz w przeglądarce",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                    IconButton(
+                        onClick = onReupload,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Odśwież / Przedłuż ważność",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Usuń z historii",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    IconButton(
+                        onClick = {
+                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(image.url))
+                            context.startActivity(browserIntent)
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInBrowser,
+                            contentDescription = "Otwórz w przeglądarce",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Usuń z historii",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }

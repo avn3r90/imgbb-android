@@ -76,3 +76,34 @@ Jeśli chcesz skompilować APK u siebie:
    ./gradlew assembleDebug
    ```
    Plik APK znajdziesz w: `app/build/outputs/apk/debug/app-debug.apk`.
+
+
+---
+
+## 📦 Wykorzystywane biblioteki i rozwiązania
+
+Aplikacja korzysta z następujących bibliotek open-source oraz usług:
+
+### Biblioteki Android / Kotlin
+| Biblioteka | Wersja | Przeznaczenie | Licencja |
+| :--- | :--- | :--- | :--- |
+| **Kotlin & Coroutines** (`kotlinx-coroutines-android`) | 1.9.24 / 1.8.0 | Język programowania oraz obsługa operacji asynchronicznych | Apache 2.0 |
+| **Jetpack Compose BOM** (`ui`, `material3`, `material-icons-extended`) | 2024.05.00 | Deklaratywny interfejs użytkownika Material Design 3 | Apache 2.0 |
+| **AndroidX Core KTX & Activity Compose** | 1.13.1 / 1.9.0 | Integracja z systemem Android (Share Sheet, Photo Picker) | Apache 2.0 |
+| **AndroidX Lifecycle** (`lifecycle-runtime-ktx`, `lifecycle-viewmodel-compose`) | 2.8.0 | Zarządzanie stanem i cyklem życia komponentów | Apache 2.0 |
+| **Room** (`room-runtime`, `room-ktx`, `room-compiler`) | 2.6.1 | Lokalna baza danych SQLite przechowująca historię wysłanych plików | Apache 2.0 |
+| **Coil** (`coil-compose`, `coil-video`) | 2.6.0 | Asynchroniczne ładowanie miniaturek zdjęć i klatek wideo | Apache 2.0 |
+| **OkHttp** (`okhttp`, `logging-interceptor`) | 4.12.0 | Klient HTTP do przesyłania plików ze śledzeniem postępu na żywo | Apache 2.0 |
+| **Gson** (`com.google.code.gson:gson`) | 2.10.1 | Parsowanie odpowiedzi JSON z API | Apache 2.0 |
+
+### Zewnętrzne API i narzędzia
+* **ImgBB API** – hosting przesyłanych zdjęć z obsługą czasu wygaśnięcia.
+* **Gofile.io API** – hosting przesyłanych plików wideo bez limitu rozmiaru.
+* **Obtainium** – wsparcie automatycznych aktualizacji bezpośrednio z wydań (Releases) repozytorium Git.
+
+---
+
+## 📄 Licencja
+
+Ten projekt jest udostępniany na licencji **GNU General Public License v3.0 (GPL-3.0)**.
+Szczegółowy tekst licencji znajduje się w pliku [LICENSE](LICENSE).
