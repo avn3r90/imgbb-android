@@ -2,6 +2,12 @@
 
 Nowoczesna aplikacja na Androida (napisana w 100% natywnie: **Kotlin + Jetpack Compose + Room + OkHttp**) do szybkiego wysyłania zdjęć (ImgBB) oraz wideo (Gofile.io) z poziomu systemowego menu „Udostępnij”.
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.antigravity.imgbbuploader%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Favn3r90%2Fffsend-android%22%2C%22author%22%3A%22avn3r90%22%2C%22name%22%3A%22ImgBB%20%26%20Video%20Uploader%22%7D">
+  <img src="assets/badge_obtainium.png" alt="Get it on Obtainium" height="60" />
+</a>
+
+*(Kliknięcie przycisku na telefonie z zainstalowanym Obtainium automatycznie doda repozytorium `avn3r90/ffsend-android` i włączy aktualizacje.)*
+
 ---
 
 ## 🚀 Główne funkcje
