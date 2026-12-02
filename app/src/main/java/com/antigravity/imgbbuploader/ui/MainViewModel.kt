@@ -10,8 +10,11 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.antigravity.imgbbuploader.BuildConfig
 import com.antigravity.imgbbuploader.ImgBBApp
 import com.antigravity.imgbbuploader.data.model.UploadedImage
+import com.antigravity.imgbbuploader.data.remote.UpdateChecker
+import com.antigravity.imgbbuploader.data.remote.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +53,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = app.preferencesManager
     private val apiService = app.apiService
     private val gofileService = app.gofileService
+    private val updateChecker = UpdateChecker()
 
     val allImages: StateFlow<List<UploadedImage>> = dao.getAllImages()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -81,7 +85,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentTime = MutableStateFlow(System.currentTimeMillis())
     val currentTime: StateFlow<Long> = _currentTime.asStateFlow()
 
+    private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
+    val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
+
     init {
+        checkForUpdates(force = false)
         viewModelScope.launch {
             allImages.collect { images ->
                 cleanupOldExpiredImages(images)
@@ -494,4 +502,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun isCopyDirectUrl(): Boolean = prefs.copyDirectUrl
+
+    fun checkForUpdates(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val sixHoursMillis = TimeUnit.HOURS.toMillis(6)
+        if (!force && (now - prefs.lastUpdateCheckTime) < sixHoursMillis) {
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val update = updateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            prefs.lastUpdateCheckTime = System.currentTimeMillis()
+
+            if (update != null) {
+                if (force || update.version != prefs.dismissedUpdateVersion) {
+                    _availableUpdate.value = update
+                }
+            } else if (force) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        app,
+                        "Masz najnowszą wersję (v${BuildConfig.VERSION_NAME})",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun dismissUpdate(version: String) {
+        prefs.dismissedUpdateVersion = version
+        _availableUpdate.value = null
+    }
 }

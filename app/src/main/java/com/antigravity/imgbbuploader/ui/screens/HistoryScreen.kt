@@ -1,5 +1,6 @@
 package com.antigravity.imgbbuploader.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -29,6 +30,10 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -38,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -48,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.antigravity.imgbbuploader.ui.FilterType
 import com.antigravity.imgbbuploader.ui.MainViewModel
@@ -67,6 +75,8 @@ fun HistoryScreen(
     val apiKey by viewModel.apiKey.collectAsState()
     val defaultExpiration by viewModel.defaultExpiration.collectAsState()
     val reuploadTargets by viewModel.reuploadTargets.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val context = LocalContext.current
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
 
@@ -184,6 +194,56 @@ fun HistoryScreen(
                 }
             }
 
+            // Update available banner
+            availableUpdate?.let { update ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Dostępna aktualizacja v${update.version}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Nowa wersja na GitHubie",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        TextButton(onClick = { viewModel.dismissUpdate(update.version) }) {
+                            Text("Pomiń")
+                        }
+                        Button(
+                            onClick = {
+                                val targetUrl = update.apkDownloadUrl ?: update.releaseUrl
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Pobierz")
+                        }
+                    }
+                }
+            }
+
             // Quick "Select all" row when items exist
             if (filteredImages.isNotEmpty()) {
                 Row(
@@ -271,7 +331,8 @@ fun HistoryScreen(
         ApiKeyDialog(
             currentKey = apiKey,
             onDismiss = { showApiKeyDialog = false },
-            onSave = { newKey -> viewModel.saveApiKey(newKey) }
+            onSave = { newKey -> viewModel.saveApiKey(newKey) },
+            onCheckUpdates = { viewModel.checkForUpdates(force = true) }
         )
     }
 

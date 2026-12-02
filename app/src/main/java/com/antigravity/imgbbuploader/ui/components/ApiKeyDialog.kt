@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.SystemUpdate
+import com.antigravity.imgbbuploader.BuildConfig
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -28,7 +30,8 @@ import androidx.compose.ui.unit.dp
 fun ApiKeyDialog(
     currentKey: String,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String) -> Unit,
+    onCheckUpdates: (() -> Unit)? = null
 ) {
     var keyText by remember { mutableStateOf(currentKey) }
     val context = LocalContext.current
@@ -60,6 +63,20 @@ fun ApiKeyDialog(
                     Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(" Pobierz darmowy klucz na imgbb.com")
+                }
+                if (onCheckUpdates != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onCheckUpdates()
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(" Sprawdź aktualizacje (v${BuildConfig.VERSION_NAME})")
+                    }
                 }
             }
         },
