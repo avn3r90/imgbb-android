@@ -2,9 +2,10 @@ package com.antigravity.imgbbuploader.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +54,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImageCard(
     image: UploadedImage,
     isSelected: Boolean,
+    isSelectionMode: Boolean,
     onToggleSelect: () -> Unit,
     onCopy: () -> Unit,
     onReupload: () -> Unit,
@@ -74,13 +77,13 @@ fun ImageCard(
         else -> ExpirationActive
     }
 
-    val dateFormatter = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
+    val dateFormatter = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
     val uploadDateText = dateFormatter.format(Date(image.uploadTimestamp))
     val displayName = image.title?.takeIf { it.isNotBlank() }
         ?: image.url.substringAfterLast('/').ifBlank { image.url }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -93,29 +96,33 @@ fun ImageCard(
             .border(
                 width = if (isSelected) 2.dp else 0.5.dp,
                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.3f),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(12.dp)
             )
-            .clickable { onToggleSelect() }
+            .combinedClickable(
+                onClick = { onToggleSelect() },
+                onLongClick = { onToggleSelect() }
+            )
     ) {
         Row(
             modifier = Modifier
-                .padding(10.dp)
+                .padding(8.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = { onToggleSelect() },
-                modifier = Modifier.size(32.dp)
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
+            if (isSelectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect() },
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
 
             // Media Thumbnail
             Box(
                 modifier = Modifier
-                    .size(104.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Color.Gray.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -133,23 +140,23 @@ fun ImageCard(
                 if (image.isVideo) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(5.dp)
+                            .padding(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayCircle,
                             contentDescription = "Wideo",
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            // Details + horizontal actions under text
+            // Details + date/badge in one row + compact horizontal actions
             Column(
                 modifier = Modifier.weight(1f)
             ) {
@@ -159,7 +166,7 @@ fun ImageCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "WIDEO",
@@ -170,44 +177,49 @@ fun ImageCard(
                                 )
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                     }
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
-                Text(
-                    text = "Wysłano: $uploadDateText",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Expiration badge
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(badgeColor.copy(alpha = 0.15f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                // Date + Expiration badge on one compact line
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = image.formattedRemainingTime(),
-                        color = badgeColor,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        )
+                        text = uploadDateText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(badgeColor.copy(alpha = 0.15f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = image.formattedRemainingTime(),
+                            color = badgeColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Horizontal actions row below text
                 Row(
@@ -217,25 +229,25 @@ fun ImageCard(
                 ) {
                     IconButton(
                         onClick = onCopy,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Kopiuj link",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     IconButton(
                         onClick = onReupload,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Odśwież / Przedłuż ważność",
                             tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -244,25 +256,25 @@ fun ImageCard(
                             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(image.url))
                             context.startActivity(browserIntent)
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.OpenInBrowser,
                             contentDescription = "Otwórz w przeglądarce",
                             tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Usuń z historii",
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

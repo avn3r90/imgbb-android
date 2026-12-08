@@ -177,8 +177,8 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterType.entries.forEach { f ->
                     val count = when (f) {
@@ -244,39 +244,6 @@ fun HistoryScreen(
                 }
             }
 
-            // Quick "Select all" row when items exist
-            if (filteredImages.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (areAllFilteredSelected) {
-                                viewModel.clearSelection()
-                            } else {
-                                viewModel.selectAll(filteredImages)
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Checkbox(
-                        checked = areAllFilteredSelected,
-                        onCheckedChange = { checked ->
-                            if (checked) {
-                                viewModel.selectAll(filteredImages)
-                            } else {
-                                viewModel.clearSelection()
-                            }
-                        }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (areAllFilteredSelected) "Odznacz wszystkie" else "Zaznacz wszystkie (${filteredImages.size})",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-
             if (filteredImages.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -305,8 +272,8 @@ fun HistoryScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(
@@ -316,6 +283,7 @@ fun HistoryScreen(
                         ImageCard(
                             image = image,
                             isSelected = selectedIds.contains(image.id),
+                            isSelectionMode = isSelectionMode,
                             onToggleSelect = { viewModel.toggleSelection(image.id) },
                             onCopy = { viewModel.copySingle(image.url) },
                             onReupload = { viewModel.setReuploadTargets(listOf(image)) },
