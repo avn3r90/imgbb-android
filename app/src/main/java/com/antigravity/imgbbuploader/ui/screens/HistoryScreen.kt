@@ -1,7 +1,12 @@
 package com.antigravity.imgbbuploader.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -47,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +66,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.antigravity.imgbbuploader.ui.FilterType
 import com.antigravity.imgbbuploader.ui.MainViewModel
+import com.antigravity.imgbbuploader.ui.UpdateDownloadState
+import java.io.File
 import com.antigravity.imgbbuploader.ui.components.ApiKeyDialog
 import com.antigravity.imgbbuploader.ui.components.ImageCard
 import com.antigravity.imgbbuploader.ui.components.ReuploadDialog
@@ -76,7 +85,17 @@ fun HistoryScreen(
     val defaultExpiration by viewModel.defaultExpiration.collectAsState()
     val reuploadTargets by viewModel.reuploadTargets.collectAsState()
     val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val updateDownloadState by viewModel.updateDownloadState.collectAsState()
     val context = LocalContext.current
+
+    LaunchedEffect(updateDownloadState) {
+        val state = updateDownloadState
+        if (state is UpdateDownloadState.ReadyToInstall) {
+            launchApkInstaller(context, state.apkFile)
+        } else if (state is UpdateDownloadState.Error) {
+            Toast.makeText(context, state.message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
 
@@ -194,7 +213,7 @@ fun HistoryScreen(
                 }
             }
 
-            // Update available banner
+            // Update available banner (in-app updater)
             availableUpdate?.let { update ->
                 Card(
                     colors = CardDefaults.cardColors(
@@ -202,43 +221,82 @@ fun HistoryScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SystemUpdate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Dostępna aktualizacja v${update.version}",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Nowa wersja na GitHubie",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                        TextButton(onClick = { viewModel.dismissUpdate(update.version) }) {
-                            Text("Pomiń")
-                        }
-                        Button(
-                            onClick = {
-                                val targetUrl = update.apkDownloadUrl ?: update.releaseUrl
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Pobierz")
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Dostępna aktualizacja v${update.version}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                val subtitle = when (val dl = updateDownloadState) {
+                                    is UpdateDownloadState.Downloading -> "Pobieranie: ${dl.percent}%"
+                                    is UpdateDownloadState.ReadyToInstall -> "Pobrano — gotowe do instalacji"
+                                    is UpdateDownloadState.Error -> dl.message
+                                    UpdateDownloadState.Idle -> "Nowa wersja na GitHubie"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+
+                            if (updateDownloadState !is UpdateDownloadState.Downloading) {
+                                TextButton(onClick = { viewModel.dismissUpdate(update.version) }) {
+                                    Text("Pomiń")
+                                }
+                                when (val dl = updateDownloadState) {
+                                    is UpdateDownloadState.ReadyToInstall -> {
+                                        Button(
+                                            onClick = { launchApkInstaller(context, dl.apkFile) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Zainstaluj")
+                                        }
+                                    }
+                                    else -> {
+                                        Button(
+                                            onClick = {
+                                                if (update.apkDownloadUrl != null) {
+                                                    viewModel.downloadAndInstallUpdate(update)
+                                                } else {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
+                                                    )
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Aktualizuj")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (updateDownloadState is UpdateDownloadState.Downloading) {
+                            val percent = (updateDownloadState as UpdateDownloadState.Downloading).percent
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { percent / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
@@ -317,4 +375,33 @@ fun HistoryScreen(
             }
         )
     }
+}
+
+private fun launchApkInstaller(context: Context, apkFile: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        Toast.makeText(
+            context,
+            "Zezwól na instalację aktualizacji z tej aplikacji, a następnie kliknij Zainstaluj",
+            Toast.LENGTH_LONG
+        ).show()
+        val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(settingsIntent)
+        return
+    }
+
+    val apkUri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        apkFile
+    )
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(apkUri, "application/vnd.android.package-archive")
+        flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+    }
+    context.startActivity(installIntent)
 }

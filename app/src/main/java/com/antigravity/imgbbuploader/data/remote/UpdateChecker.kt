@@ -3,6 +3,8 @@ package com.antigravity.imgbbuploader.data.remote
 import com.google.gson.JsonParser
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
@@ -15,13 +17,13 @@ data class UpdateInfo(
 class UpdateChecker {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     companion object {
         private const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/avn3r90/ffsend-android/releases/latest"
+            "https://api.github.com/repos/avn3r90/imgbb-android/releases/latest"
 
         fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
             val remoteParts = normalizeVersion(remoteTag)
@@ -67,7 +69,7 @@ class UpdateChecker {
                 }
 
                 val htmlUrl = json.get("html_url")?.asString
-                    ?: "https://github.com/avn3r90/ffsend-android/releases/latest"
+                    ?: "https://github.com/avn3r90/imgbb-android/releases/latest"
                 val releaseNotes = json.get("body")?.asString?.trim() ?: ""
 
                 var apkUrl: String? = null
@@ -92,6 +94,50 @@ class UpdateChecker {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun downloadApk(url: String, destFile: File, onProgress: (Int) -> Unit): Boolean {
+        return try {
+            destFile.parentFile?.mkdirs()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "ImgBB-Uploader-Android")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return false
+                val body = response.body ?: return false
+                val contentLength = body.contentLength()
+
+                body.byteStream().use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        var totalRead = 0L
+                        var lastPercent = -1
+
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            output.write(buffer, 0, bytesRead)
+                            totalRead += bytesRead
+                            if (contentLength > 0) {
+                                val percent = ((totalRead * 100) / contentLength).toInt().coerceIn(0, 100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(percent)
+                                }
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                onProgress(100)
+                true
+            }
+        } catch (_: Exception) {
+            destFile.delete()
+            false
         }
     }
 }

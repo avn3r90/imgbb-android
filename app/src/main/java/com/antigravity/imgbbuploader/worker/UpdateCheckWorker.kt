@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.antigravity.imgbbuploader.BuildConfig
+import com.antigravity.imgbbuploader.MainActivity
 import com.antigravity.imgbbuploader.R
 import com.antigravity.imgbbuploader.data.local.PreferencesManager
 import com.antigravity.imgbbuploader.data.remote.UpdateChecker
@@ -62,9 +63,8 @@ class UpdateCheckWorker(
 
         createNotificationChannel()
 
-        val targetUrl = update.apkDownloadUrl ?: update.releaseUrl
-        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
@@ -76,7 +76,7 @@ class UpdateCheckWorker(
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Dostępna aktualizacja v${update.version}")
-            .setContentText("Dotknij, aby pobrać nową wersję z GitHuba.")
+            .setContentText("Dotknij, aby pobrać i zainstalować w aplikacji.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

@@ -25,7 +25,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.TimeUnit
+
+sealed class UpdateDownloadState {
+    object Idle : UpdateDownloadState()
+    data class Downloading(val percent: Int) : UpdateDownloadState()
+    data class ReadyToInstall(val apkFile: File) : UpdateDownloadState()
+    data class Error(val message: String) : UpdateDownloadState()
+}
 
 sealed class UploadState {
     object Idle : UploadState()
@@ -87,6 +95,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
     val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
 
     init {
         checkForUpdates(force = false)
@@ -533,5 +544,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissUpdate(version: String) {
         prefs.dismissedUpdateVersion = version
         _availableUpdate.value = null
+        _updateDownloadState.value = UpdateDownloadState.Idle
+    }
+
+    fun downloadAndInstallUpdate(update: UpdateInfo) {
+        val apkUrl = update.apkDownloadUrl ?: return
+        if (_updateDownloadState.value is UpdateDownloadState.Downloading) return
+
+        _updateDownloadState.value = UpdateDownloadState.Downloading(0)
+        viewModelScope.launch(Dispatchers.IO) {
+            val updatesDir = File(app.cacheDir, "updates")
+            updatesDir.listFiles()?.forEach { it.delete() }
+            val destFile = File(updatesDir, "imgbb-uploader-${update.version}.apk")
+
+            val success = updateChecker.downloadApk(apkUrl, destFile) { percent ->
+                _updateDownloadState.value = UpdateDownloadState.Downloading(percent)
+            }
+
+            if (success && destFile.exists()) {
+                _updateDownloadState.value = UpdateDownloadState.ReadyToInstall(destFile)
+            } else {
+                _updateDownloadState.value = UpdateDownloadState.Error("Nie udało się pobrać aktualizacji.")
+            }
+        }
+    }
+
+    fun resetUpdateDownloadState() {
+        _updateDownloadState.value = UpdateDownloadState.Idle
     }
 }
