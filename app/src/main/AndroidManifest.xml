@@ -27,6 +27,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+        </activity>
+
+        <activity
+            android:name=".ShareUploadActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ImgBBUploader.Translucent"
+            android:windowSoftInputMode="adjustResize">
+
             <!-- Single Image & Video Share -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
