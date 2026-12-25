@@ -55,8 +55,8 @@ class ShareUploadActivity : ComponentActivity() {
                             copyDirectUrl = it
                             viewModel.saveCopyDirectUrl(it)
                         },
-                        onUploadClicked = { expirationSec ->
-                            viewModel.startUpload(expirationSec)
+                        onUploadClicked = { expirationSec, asAlbum ->
+                            viewModel.startUpload(expirationSec, asAlbum)
                         },
                         onRequestApiKey = {
                             showApiKeyPrompt = true

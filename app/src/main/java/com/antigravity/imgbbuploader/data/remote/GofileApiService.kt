@@ -26,7 +26,14 @@ data class GofileData(
     @SerializedName("code") val code: String?,
     @SerializedName("id") val id: String?,
     @SerializedName("name") val name: String?,
-    @SerializedName("parentFolder") val parentFolder: String?
+    @SerializedName("parentFolder") val parentFolder: String?,
+    @SerializedName("guestToken") val guestToken: String? = null
+)
+
+data class GofileUploadResult(
+    val downloadPage: String,
+    val folderId: String?,
+    val guestToken: String?
 )
 
 data class GofileServersResponse(
@@ -93,9 +100,57 @@ class GofileApiService {
         context: Context,
         uri: Uri,
         onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<String> {
+        return uploadFile(context, uri, folderId = null, guestToken = null, onProgress = onProgress)
+            .map { it.downloadPage }
+    }
+
+    suspend fun uploadAlbum(
+        context: Context,
+        uris: List<Uri>,
+        onFileProgress: (index: Int, total: Int, bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit
+    ): Result<String> {
+        if (uris.isEmpty()) return Result.failure(Exception("Brak plików do wysłania."))
+
+        var albumUrl: String? = null
+        var folderId: String? = null
+        var guestToken: String? = null
+
+        for ((index, uri) in uris.withIndex()) {
+            onFileProgress(index + 1, uris.size, 0L, 0L, 0)
+            val result = uploadFile(
+                context = context,
+                uri = uri,
+                folderId = folderId,
+                guestToken = guestToken
+            ) { bytes, totalBytes, pct ->
+                onFileProgress(index + 1, uris.size, bytes, totalBytes, pct)
+            }
+
+            result.onSuccess { uploaded ->
+                if (albumUrl == null) {
+                    albumUrl = uploaded.downloadPage
+                    folderId = uploaded.folderId
+                    guestToken = uploaded.guestToken
+                }
+            }.onFailure { err ->
+                return Result.failure(err)
+            }
+        }
+
+        return albumUrl?.let { Result.success(it) }
+            ?: Result.failure(Exception("Nie udało się utworzyć albumu na Gofile."))
+    }
+
+    suspend fun uploadFile(
+        context: Context,
+        uri: Uri,
+        folderId: String? = null,
+        guestToken: String? = null,
+        onProgress: (bytesUploaded: Long, totalBytes: Long, percent: Int) -> Unit = { _, _, _ -> }
+    ): Result<GofileUploadResult> = withContext(Dispatchers.IO) {
         val (fileName, ext) = getFileNameAndExt(context, uri)
-        val mimeType = context.contentResolver.getType(uri) ?: "video/$ext"
+        val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
 
         val tempFile = File(context.cacheDir, "gofile_upload_${System.currentTimeMillis()}.$ext")
 
@@ -104,7 +159,7 @@ class GofileApiService {
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output)
                 }
-            } ?: return@withContext Result.failure(Exception("Nie można odczytać pliku wideo z galerii."))
+            } ?: return@withContext Result.failure(Exception("Nie można odczytać pliku z galerii."))
 
             val progressBody = ProgressRequestBody(
                 file = tempFile,
@@ -112,25 +167,43 @@ class GofileApiService {
                 onProgress = onProgress
             )
 
-            val requestBody = MultipartBody.Builder()
+            val multipartBuilder = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", fileName, progressBody)
-                .build()
+
+            if (!folderId.isNullOrBlank()) {
+                multipartBuilder.addFormDataPart("folderId", folderId)
+            }
+            if (!guestToken.isNullOrBlank()) {
+                multipartBuilder.addFormDataPart("token", guestToken)
+            }
+            val requestBody = multipartBuilder.build()
+
+            fun buildRequest(url: String): Request {
+                val builder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                if (!guestToken.isNullOrBlank()) {
+                    builder.header("Authorization", "Bearer $guestToken")
+                }
+                return builder.post(requestBody).build()
+            }
 
             // Try primary endpoint first: https://upload.gofile.io/uploadfile
-            val primaryRequest = Request.Builder()
-                .url("https://upload.gofile.io/uploadfile")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                .post(requestBody)
-                .build()
-
             try {
-                client.newCall(primaryRequest).execute().use { response ->
+                client.newCall(buildRequest("https://upload.gofile.io/uploadfile")).execute().use { response ->
                     val text = response.body?.string() ?: ""
                     if (response.isSuccessful) {
                         val parsed = gson.fromJson(text, GofileResponse::class.java)
-                        if (parsed.status == "ok" && !parsed.data?.downloadPage.isNullOrBlank()) {
-                            return@withContext Result.success(parsed.data!!.downloadPage!!)
+                        val data = parsed?.data
+                        if (parsed?.status == "ok" && !data?.downloadPage.isNullOrBlank()) {
+                            return@withContext Result.success(
+                                GofileUploadResult(
+                                    downloadPage = data!!.downloadPage!!,
+                                    folderId = data.parentFolder,
+                                    guestToken = data.guestToken
+                                )
+                            )
                         }
                     }
                 }
@@ -140,18 +213,19 @@ class GofileApiService {
 
             // Fallback: request dynamic server
             val serverName = getBestServer()
-            val fallbackRequest = Request.Builder()
-                .url("https://$serverName.gofile.io/contents/uploadfile")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36")
-                .post(requestBody)
-                .build()
-
-            client.newCall(fallbackRequest).execute().use { response ->
+            client.newCall(buildRequest("https://$serverName.gofile.io/contents/uploadfile")).execute().use { response ->
                 val text = response.body?.string() ?: ""
                 if (response.isSuccessful) {
                     val parsed = gson.fromJson(text, GofileResponse::class.java)
-                    if (parsed.status == "ok" && !parsed.data?.downloadPage.isNullOrBlank()) {
-                        return@withContext Result.success(parsed.data!!.downloadPage!!)
+                    val data = parsed?.data
+                    if (parsed?.status == "ok" && !data?.downloadPage.isNullOrBlank()) {
+                        return@withContext Result.success(
+                            GofileUploadResult(
+                                downloadPage = data!!.downloadPage!!,
+                                folderId = data.parentFolder,
+                                guestToken = data.guestToken
+                            )
+                        )
                     }
                 }
                 Result.failure(Exception("Błąd serwera Gofile: $text"))

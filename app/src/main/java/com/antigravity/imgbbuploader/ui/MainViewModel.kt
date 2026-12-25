@@ -44,7 +44,11 @@ sealed class UploadState {
         val bytesUploaded: Long = 0L,
         val totalBytes: Long = 0L
     ) : UploadState()
-    data class Success(val urls: List<String>) : UploadState()
+    data class Success(
+        val urls: List<String>,
+        val isAlbum: Boolean = false,
+        val itemCount: Int = urls.size
+    ) : UploadState()
     data class Error(val message: String) : UploadState()
 }
 
@@ -206,13 +210,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _reuploadTargets.value = images
     }
 
-    fun startUpload(expirationSeconds: Long) {
+    fun startUpload(expirationSeconds: Long, asGofileAlbum: Boolean = false) {
         val uris = _sharedUris.value
         if (uris.isEmpty()) return
 
         val isVideo = _isVideoBatch.value
 
-        if (!isVideo && prefs.apiKey.isBlank()) {
+        if (!isVideo && !asGofileAlbum && prefs.apiKey.isBlank()) {
             _uploadState.value = UploadState.Error("Brak klucza API! Skonfiguruj go w ustawieniach.")
             return
         }
@@ -221,6 +225,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val total = uris.size
             val uploadedMedia = mutableListOf<UploadedImage>()
             val copiedUrls = mutableListOf<String>()
+
+            if (asGofileAlbum && !isVideo) {
+                val albumResult = gofileService.uploadAlbum(app, uris) { current, totalCount, bytes, totalBytes, pct ->
+                    _uploadState.value = UploadState.Uploading(
+                        current = current,
+                        total = totalCount,
+                        percent = pct,
+                        bytesUploaded = bytes,
+                        totalBytes = totalBytes
+                    )
+                }
+
+                albumResult.onSuccess { albumUrl ->
+                    val code = albumUrl.substringAfterLast('/')
+                    val item = UploadedImage(
+                        remoteId = code,
+                        url = albumUrl,
+                        viewerUrl = albumUrl,
+                        deleteUrl = null,
+                        thumbUrl = null,
+                        title = "Album ($total zdjęć) • $code",
+                        uploadTimestamp = System.currentTimeMillis(),
+                        expirationSeconds = expirationSeconds,
+                        localUri = uris.first().toString(),
+                        isVideo = false
+                    )
+                    uploadedMedia.add(item)
+                    copiedUrls.add(albumUrl)
+                }.onFailure { error ->
+                    _uploadState.value = UploadState.Error(
+                        "Błąd tworzenia albumu Gofile: ${error.localizedMessage}"
+                    )
+                    return@launch
+                }
+
+                dao.insertImages(uploadedMedia)
+                withContext(Dispatchers.Main) {
+                    copyToClipboard(copiedUrls)
+                    Toast.makeText(
+                        app,
+                        "Utworzono album ($total zdjęć) i skopiowano 1 wspólny link!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                _uploadState.value = UploadState.Success(
+                    urls = copiedUrls,
+                    isAlbum = true,
+                    itemCount = total
+                )
+                _sharedUris.value = emptyList()
+                _isVideoBatch.value = false
+                return@launch
+            }
 
             for ((index, uri) in uris.withIndex()) {
                 val itemIsVideo = isVideoUri(uri)
