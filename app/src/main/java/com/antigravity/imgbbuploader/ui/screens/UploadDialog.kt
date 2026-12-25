@@ -1,8 +1,6 @@
 package com.antigravity.imgbbuploader.ui.screens
 
 import android.net.Uri
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,10 +70,7 @@ fun UploadDialog(
     var selectedVideoOption by remember {
         mutableStateOf(VideoExpirationOption.fromSeconds(defaultExpiration))
     }
-    val canChooseAlbum = uris.size > 1 && !isVideo
-    var useGofileAlbum by remember(uris, isVideo, hasApiKey) {
-        mutableStateOf(canChooseAlbum && !hasApiKey)
-    }
+    val isGofileAlbum = !isVideo && uris.size > 3
 
     AlertDialog(
         onDismissRequest = {
@@ -96,7 +90,7 @@ fun UploadDialog(
             Text(
                 text = if (isVideo) {
                     "Wysyłanie do Gofile.io (${uris.size} ${if (uris.size == 1) "wideo" else "filmów"})"
-                } else if (useGofileAlbum && canChooseAlbum) {
+                } else if (isGofileAlbum) {
                     "Album Gofile.io (${uris.size} zdjęć)"
                 } else if (uris.isNotEmpty()) {
                     "Wysyłanie do ImgBB (${uris.size} ${if (uris.size == 1) "zdjęcie" else "zdjęć"})"
@@ -121,37 +115,19 @@ fun UploadDialog(
                                 selectedOption = selectedVideoOption,
                                 onOptionSelected = { selectedVideoOption = it }
                             )
+                        } else if (isGofileAlbum) {
+                            Text(
+                                text = "Ponad 3 zdjęcia — zostaną wysłane automatycznie jako 1 album na Gofile.io (1 wspólny link, bez klucza API).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            VideoExpirationPicker(
+                                selectedOption = selectedVideoOption,
+                                onOptionSelected = { selectedVideoOption = it }
+                            )
                         } else {
-                            if (canChooseAlbum) {
-                                Text(
-                                    text = "Jak wysłać te zdjęcia?",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                ServiceChoiceRow(
-                                    selected = !useGofileAlbum,
-                                    title = "ImgBB — osobne linki",
-                                    subtitle = "1 zdjęcie = 1 osobny link (wybór czasu wygaśnięcia)",
-                                    onClick = { useGofileAlbum = false }
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                ServiceChoiceRow(
-                                    selected = useGofileAlbum,
-                                    title = "Gofile.io — 1 link do albumu",
-                                    subtitle = "Wszystkie ${uris.size} zdjęć w jednym albumie (bez klucza API)",
-                                    onClick = { useGofileAlbum = true }
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                            }
-
-                            if (useGofileAlbum && canChooseAlbum) {
-                                VideoExpirationPicker(
-                                    selectedOption = selectedVideoOption,
-                                    onOptionSelected = { selectedVideoOption = it }
-                                )
-                            } else if (!hasApiKey) {
+                            if (!hasApiKey) {
                                 Text(
                                     text = "Uwaga: Nie skonfigurowano jeszcze klucza API ImgBB!",
                                     color = MaterialTheme.colorScheme.error,
@@ -242,32 +218,30 @@ fun UploadDialog(
         confirmButton = {
             when (uploadState) {
                 is UploadState.Idle -> {
-                    val albumActive = useGofileAlbum && canChooseAlbum
-                    if (isVideo || albumActive || hasApiKey) {
+                    if (isVideo || isGofileAlbum || hasApiKey) {
                         Button(
                             onClick = {
-                                val seconds = if (isVideo || albumActive) {
+                                val seconds = if (isVideo || isGofileAlbum) {
                                     selectedVideoOption.seconds
                                 } else {
                                     selectedImgOption.seconds
                                 }
-                                onUploadClicked(seconds, albumActive)
+                                onUploadClicked(seconds, isGofileAlbum)
                             }
                         ) {
-                            Text(if (albumActive) "Wyślij album (1 link)" else "Wyślij i kopiuj linki")
+                            Text(if (isGofileAlbum) "Wyślij album (1 link)" else "Wyślij i kopiuj linki")
                         }
                     }
                 }
                 is UploadState.Error -> {
-                    val albumActive = useGofileAlbum && canChooseAlbum
                     Button(
                         onClick = {
-                            val seconds = if (isVideo || albumActive) {
+                            val seconds = if (isVideo || isGofileAlbum) {
                                 selectedVideoOption.seconds
                             } else {
                                 selectedImgOption.seconds
                             }
-                            onUploadClicked(seconds, albumActive)
+                            onUploadClicked(seconds, isGofileAlbum)
                         }
                     ) {
                         Text("Spróbuj ponownie")
@@ -289,49 +263,4 @@ fun UploadDialog(
             }
         }
     )
-}
-
-@Composable
-private fun ServiceChoiceRow(
-    selected: Boolean,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = onClick
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }
